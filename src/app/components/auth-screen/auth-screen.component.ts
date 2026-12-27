@@ -110,6 +110,9 @@ export class AuthScreenComponent implements OnChanges, OnDestroy {
   ngOnChanges(changes: SimpleChanges): void {
     if (changes['authStatus']) {
       this.mode = this.firstRun ? 'register' : 'login';
+      if (this.mode === 'register') {
+        this.resetFields();
+      }
     }
   }
 
@@ -122,11 +125,23 @@ export class AuthScreenComponent implements OnChanges, OnDestroy {
 
   openAuthModal(): void {
     this.error = '';
+    if (this.mode === 'register') {
+      this.resetFields();
+    }
     this.authModalOpen = true;
   }
 
   switchMode(next: 'login' | 'register'): void {
     this.mode = next;
+    this.resetFields();
+  }
+
+  private resetFields(): void {
+    this.username = '';
+    this.displayName = '';
+    this.email = '';
+    this.password = '';
+    this.confirmPassword = '';
     this.error = '';
   }
 
