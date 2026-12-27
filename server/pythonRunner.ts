@@ -12,6 +12,7 @@ const ALLOWED_SCRIPTS = new Set([
 ]);
 
 const PYTHON_DIR = path.resolve(process.cwd(), 'python');
+const PYTHON_BIN = process.platform === 'win32' ? 'python' : 'python3';
 
 const SENSITIVE_ENV_PREFIXES = ['SQL_', 'UPSTOX_', 'TELEGRAM_', 'FIREBASE_'];
 const SENSITIVE_ENV_KEYS = new Set([
@@ -51,7 +52,7 @@ export function runPythonJson<T = Record<string, unknown>>(
 
   return new Promise((resolve, reject) => {
     const child = execFile(
-      'python3',
+      PYTHON_BIN,
       [scriptPath],
       {
         timeout: timeoutMs,

@@ -144,6 +144,9 @@ function parseMssqlConfig(connStr: string): Record<string, unknown> | string {
     encrypt,
     trustServerCertificate,
   };
+  if (trustServerCertificate) {
+    options['rejectUnauthorized'] = false;
+  }
   if (instanceName) {
     options['instanceName'] = instanceName;
   }

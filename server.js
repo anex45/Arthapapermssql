@@ -422,7 +422,7 @@ function runPythonJson(scriptName, payload, timeoutMs = 2e4) {
   }
   return new Promise((resolve, reject) => {
     const child = execFile(
-      "python3",
+      process.platform === 'win32' ? 'python' : 'python3',
       [scriptPath],
       { timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024 },
       (error, stdout, stderr) => {
