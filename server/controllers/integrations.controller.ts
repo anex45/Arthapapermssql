@@ -72,7 +72,22 @@ export class IntegrationsController {
 
   async syncUpstoxMarket(req: Request, res: Response) {
     const uid = (req as AuthRequest).authUser!.id;
-    res.json(await integrationsBll.syncLiveUpstoxMarket(uid));
+    const windowInput = {
+      market_days: req.body?.market_days,
+      start_date: req.body?.start_date,
+      end_date: req.body?.end_date,
+    };
+    res.json(await integrationsBll.syncLiveUpstoxMarket(uid, windowInput));
+  }
+
+  async upstoxTradingDays(req: Request, res: Response) {
+    res.json(
+      await integrationsBll.getTradingDays({
+        market_days: req.query?.days,
+        start_date: req.query?.from,
+        end_date: req.query?.to,
+      })
+    );
   }
 
   async telegramStatus(req: Request, res: Response) {

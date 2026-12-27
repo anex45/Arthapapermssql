@@ -10,9 +10,7 @@ import {
   getTodayNetStats,
   getVisibleCandles,
 } from '../paperEngine.ts';
-import { getTelegramStatus } from '../telegramService.ts';
-import { getUpstoxStatus } from '../upstoxService.ts';
-import { TradeDirection, TradeMode, UserRole } from '../../shared/enums.ts';
+import { TradeDirection, TradeMode } from '../../shared/enums.ts';
 
 export class SystemBll {
   getHealth() {
@@ -24,12 +22,7 @@ export class SystemBll {
   }
 
   async getSystemDefaults(u: PublicAuthUser) {
-    const isOwner = u.role === UserRole.OWNER;
-    const [integ, upstox, tg] = await Promise.all([
-      getUserIntegrationsMasked(u.id, u.role, u.replay_unlocked),
-      isOwner ? getUpstoxStatus() : Promise.resolve(null),
-      isOwner ? getTelegramStatus() : Promise.resolve(null),
-    ]);
+    const integ = await getUserIntegrationsMasked(u.id, u.role, u.replay_unlocked);
     const dbPath = getDbDisplayPath();
     return {
       paper_trading_only: PAPER_TRADING_ONLY,
@@ -43,26 +36,23 @@ export class SystemBll {
         { key: 'PAPER_TRADING_ONLY', value: 'true', source: 'locked', note: 'Hard-locked safety guardrail — live broker orders disabled' },
       ],
       secrets: [
-        { key: 'UPSTOX_ACCESS_TOKEN', configured: isOwner ? Boolean(process.env.UPSTOX_ACCESS_TOKEN || upstox?.has_token) : integ.has_upstox_token, required: false, note: 'Use Upstox v3 Auto-Generate or save your own encrypted token in Integrations' },
-        { key: 'TELEGRAM_BOT_TOKEN', configured: isOwner ? Boolean(process.env.TELEGRAM_BOT_TOKEN || tg?.has_bot_token) : integ.has_telegram, required: false, note: 'Enables outbound alerts & two-way bot commands' },
-        { key: 'TELEGRAM_CHAT_ID', configured: isOwner ? Boolean(process.env.TELEGRAM_CHAT_ID || tg?.configured) : integ.has_telegram, required: false, note: 'Owner Telegram chat ID authorized for commands' },
-        { key: 'MSSQL_CONNECTION_STRING', configured: isOwner ? Boolean(process.env.MSSQL_CONNECTION_STRING || integ.has_mssql) : integ.has_mssql, required: true, note: 'Primary Microsoft SQL Server connection string (uses in-memory fallback if unreachable)' },
+        { key: 'UPSTOX_ACCESS_TOKEN', configured: integ.has_upstox_token, required: false, note: 'Save your own encrypted Upstox token or generate via OAuth in Integrations' },
+        { key: 'TELEGRAM_BOT_TOKEN', configured: integ.has_telegram, required: false, note: 'Save your own encrypted Telegram bot token in Integrations' },
+        { key: 'TELEGRAM_CHAT_ID', configured: integ.has_telegram, required: false, note: 'Your Telegram chat ID authorized for alerts & commands' },
+        { key: 'MSSQL_CONNECTION_STRING', configured: Boolean(process.env.MSSQL_CONNECTION_STRING || integ.has_mssql), required: true, note: 'Primary Microsoft SQL Server connection string (uses in-memory fallback if unreachable)' },
       ],
     };
   }
 
   async getOverview(u: PublicAuthUser) {
-    const isOwner = u.role === UserRole.OWNER;
-    const [cfg, stats, positions, recentDecisions, allTrades, customStratRows, integ, ownerUpstox, ownerTg] = await Promise.all([
+    const [cfg, stats, positions, recentDecisions, allTrades, customStratRows, integ] = await Promise.all([
       tradingDal.getRiskConfig(u.id),
       getTodayNetStats(u.id),
       tradingDal.listPositionsByUser(u.id),
       tradingDal.listDecisionsByUser(u.id, 20),
       tradingDal.listTradeModeSummaries(u.id),
       tradingDal.listCustomStrategies(u.id),
-      isOwner ? Promise.resolve(null) : getUserIntegrationsMasked(u.id, u.role, u.replay_unlocked),
-      isOwner ? getUpstoxStatus() : Promise.resolve(null),
-      isOwner ? getTelegramStatus() : Promise.resolve(null),
+      getUserIntegrationsMasked(u.id, u.role, u.replay_unlocked),
     ]);
 
     const computeModeSummary = (targetMode: TradeMode) => {
@@ -87,23 +77,21 @@ export class SystemBll {
       };
     };
 
-    const upstoxSummary = isOwner
-      ? ownerUpstox!
-      : {
-          paper_trading_only: true,
-          has_token: integ!.has_upstox_token,
-          token_masked: integ!.upstox_token_masked,
-          has_api_key: integ!.has_upstox_api_key,
-          has_api_secret: integ!.has_upstox_api_secret,
-          redirect_uri: integ!.upstox_redirect_uri,
-          notifier_webhook_url: '/api/upstox/notifier',
-          user_id: integ!.upstox_user_id,
-          token_exp: integ!.upstox_token_exp,
-          token_expired: integ!.upstox_token_expired,
-          remaining_minutes: 0,
-          last_status: integ!.has_upstox_token ? 'saved_encrypted' : 'not_configured',
-          last_checked: integ!.updated_at,
-        };
+    const upstoxSummary = {
+      paper_trading_only: true,
+      has_token: integ.has_upstox_token,
+      token_masked: integ.upstox_token_masked,
+      has_api_key: integ.has_upstox_api_key,
+      has_api_secret: integ.has_upstox_api_secret,
+      redirect_uri: integ.upstox_redirect_uri,
+      notifier_webhook_url: '/api/upstox/notifier',
+      user_id: integ.upstox_user_id,
+      token_exp: integ.upstox_token_exp,
+      token_expired: integ.upstox_token_expired,
+      remaining_minutes: 0,
+      last_status: integ.has_upstox_token ? 'saved_encrypted' : 'not_configured',
+      last_checked: integ.updated_at,
+    };
 
     return {
       paper_trading_only: PAPER_TRADING_ONLY,
@@ -127,9 +115,7 @@ export class SystemBll {
       recent_decisions: recentDecisions,
       upstox: upstoxSummary,
       live_feed: getLiveFeedStatus(),
-      telegram: isOwner
-        ? { configured: ownerTg!.configured, polling_active: ownerTg!.polling_active }
-        : { configured: integ!.has_telegram, polling_active: false },
+      telegram: { configured: integ.has_telegram, polling_active: false },
       custom_strategies: customStratRows.map((cs) => ({
         id: cs.id,
         name: cs.name,

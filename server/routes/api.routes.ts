@@ -45,6 +45,7 @@ export function createApiRouter(): Router {
   router.get('/auth/users', requireOwner, asyncRoute((req, res) => authController.listUsers(req, res)));
   router.get('/user/integrations', asyncRoute((req, res) => authController.getIntegrations(req, res)));
   router.put('/user/integrations', asyncRoute((req, res) => authController.updateIntegrations(req, res)));
+  router.delete('/user/integrations', asyncRoute((req, res) => authController.deleteAllIntegrations(req, res)));
   router.delete('/user/integrations/:kind', asyncRoute((req, res) => authController.deleteIntegration(req, res)));
 
   // System defaults, SSE stream & dashboard overview
@@ -120,19 +121,20 @@ export function createApiRouter(): Router {
   router.delete('/routines/:id', asyncRoute((req, res) => workspaceController.deleteRoutine(req, res)));
   router.post('/routines/reset', asyncRoute((req, res) => workspaceController.resetRoutines(req, res)));
 
-  // External integrations: Upstox & Telegram
+  // External integrations: Upstox & Telegram (available to every authenticated user for their own credentials)
   router.get('/upstox/ws-authorize', asyncRoute((req, res) => integrationsController.authorizeUpstoxWs(req, res)));
   router.get('/upstox/status', asyncRoute((req, res) => integrationsController.upstoxStatus(req, res)));
-  router.post('/upstox/config', requireOwner, asyncRoute((req, res) => integrationsController.upstoxConfig(req, res)));
-  router.post('/upstox/verify', requireOwner, asyncRoute((req, res) => integrationsController.verifyUpstox(req, res)));
-  router.post('/upstox/oauth-url', requireOwner, asyncRoute((req, res) => integrationsController.upstoxOAuthUrl(req, res)));
-  router.post('/upstox/exchange-code', requireOwner, asyncRoute((req, res) => integrationsController.exchangeUpstoxCode(req, res)));
-  router.post('/upstox/request-token-v3', requireOwner, asyncRoute((req, res) => integrationsController.requestUpstoxTokenV3(req, res)));
+  router.post('/upstox/config', asyncRoute((req, res) => integrationsController.upstoxConfig(req, res)));
+  router.post('/upstox/verify', asyncRoute((req, res) => integrationsController.verifyUpstox(req, res)));
+  router.post('/upstox/oauth-url', asyncRoute((req, res) => integrationsController.upstoxOAuthUrl(req, res)));
+  router.post('/upstox/exchange-code', asyncRoute((req, res) => integrationsController.exchangeUpstoxCode(req, res)));
+  router.post('/upstox/request-token-v3', asyncRoute((req, res) => integrationsController.requestUpstoxTokenV3(req, res)));
   router.post('/upstox/sync-market', asyncRoute((req, res) => integrationsController.syncUpstoxMarket(req, res)));
+  router.get('/upstox/trading-days', asyncRoute((req, res) => integrationsController.upstoxTradingDays(req, res)));
   router.get('/telegram/status', asyncRoute((req, res) => integrationsController.telegramStatus(req, res)));
-  router.post('/telegram/config', requireOwner, asyncRoute((req, res) => integrationsController.telegramConfig(req, res)));
-  router.post('/telegram/test', requireOwner, asyncRoute((req, res) => integrationsController.telegramTest(req, res)));
-  router.post('/telegram/polling', requireOwner, asyncRoute((req, res) => integrationsController.telegramPolling(req, res)));
+  router.post('/telegram/config', asyncRoute((req, res) => integrationsController.telegramConfig(req, res)));
+  router.post('/telegram/test', asyncRoute((req, res) => integrationsController.telegramTest(req, res)));
+  router.post('/telegram/polling', asyncRoute((req, res) => integrationsController.telegramPolling(req, res)));
   router.post('/telegram/simulate-cmd', asyncRoute((req, res) => integrationsController.telegramSimulate(req, res)));
 
   return router;

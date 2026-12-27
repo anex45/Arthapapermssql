@@ -6,7 +6,6 @@ import {
   hashPassword,
   isEncryptionKeyPersistent,
   maskSecret,
-  safeEqualSecret,
   signJwt,
   verifyJwt,
   verifyPassword,
@@ -99,43 +98,23 @@ async function ensureUserIntegrationRow(userId: number) {
     .onConflictDoNothing({ target: userIntegrations.userId });
 }
 
-function getOwnerEnvConfig() {
-  const username = (process.env.OWNER_USERNAME || 'ayush').trim().toLowerCase();
-  const email = (process.env.OWNER_EMAIL || 'ayushninawe2004@gmail.com').trim().toLowerCase();
-  const displayName = (process.env.OWNER_DISPLAY_NAME || 'Ayush').trim() || username;
-  const password = (process.env.OWNER_PASSWORD || '').trim();
-  return {
-    username,
-    email,
-    displayName,
-    password,
-    envManaged: password.length > 0,
-  };
-}
-
 export async function getAuthStatus() {
-  const envCfg = getOwnerEnvConfig();
   const [row] = await db.select({ cnt: count() }).from(users);
   const userCount = Number(row?.cnt ?? 0);
-  const hasOwner = envCfg.envManaged || userCount > 0;
   return {
-    has_users: hasOwner,
-    user_count: envCfg.envManaged ? 1 : userCount,
-    single_user_mode: true,
-    owner_env_managed: envCfg.envManaged,
+    has_users: userCount > 0,
+    user_count: userCount,
+    single_user_mode: false,
+    owner_env_managed: false,
     paper_trading_only: true,
     encryption_persistent: isEncryptionKeyPersistent(),
-    owner_env_available: Boolean(
-      (process.env.UPSTOX_ACCESS_TOKEN || '').trim() ||
-        (process.env.TELEGRAM_BOT_TOKEN || '').trim() ||
-        (process.env.MSSQL_CONNECTION_STRING || '').trim()
-    ),
+    owner_env_available: false,
   };
 }
 
 export async function getUserIntegrationsMasked(
   userId: number,
-  role: UserRole,
+  _role: UserRole,
   replayUnlocked: boolean
 ): Promise<UserIntegrationsMasked> {
   await ensureUserIntegrationRow(userId);
@@ -144,64 +123,48 @@ export async function getUserIntegrationsMasked(
     .from(userIntegrations)
     .where(eq(userIntegrations.userId, userId));
 
-  const isOwner = role === 'owner';
-  const envUpstoxTok = isOwner ? (process.env.UPSTOX_ACCESS_TOKEN || '').trim() : '';
-  const envUpstoxKey = isOwner ? (process.env.UPSTOX_API_KEY || '').trim() : '';
-  const envUpstoxSecret = isOwner ? (process.env.UPSTOX_API_SECRET || '').trim() : '';
-  const envTgBot = isOwner ? (process.env.TELEGRAM_BOT_TOKEN || '').trim() : '';
-  const envTgChat = isOwner ? (process.env.TELEGRAM_CHAT_ID || '').trim() : '';
-  const envMssql = isOwner ? (process.env.MSSQL_CONNECTION_STRING || '').trim() : '';
-
   const dbUpstoxTok = decryptSecret(row?.upstoxAccessTokenEnc || '');
   const dbTgBot = decryptSecret(row?.telegramBotTokenEnc || '');
   const dbTgChat = decryptSecret(row?.telegramChatIdEnc || '');
 
   const hasDbUpstox = Boolean(row?.upstoxAccessTokenEnc || row?.upstoxApiKeyEnc);
-  const activeUpstoxTok = dbUpstoxTok || envUpstoxTok;
-  const meta = activeUpstoxTok ? decodeJwtMeta(activeUpstoxTok) : { userId: '', expIso: '', expired: true, remainingMinutes: 0 };
+  const meta = dbUpstoxTok
+    ? decodeJwtMeta(dbUpstoxTok)
+    : { userId: '', expIso: '', expired: true, remainingMinutes: 0 };
 
-  const hasUpstoxToken = Boolean(row?.upstoxAccessTokenEnc || envUpstoxTok);
-  const hasUpstoxApiKey = Boolean(row?.upstoxApiKeyEnc || envUpstoxKey);
-  const hasUpstoxApiSecret = Boolean(row?.upstoxApiSecretEnc || envUpstoxSecret);
-  const hasUpstox = hasDbUpstox || Boolean(envUpstoxTok || envUpstoxKey);
+  const hasUpstoxToken = Boolean(row?.upstoxAccessTokenEnc);
+  const hasUpstoxApiKey = Boolean(row?.upstoxApiKeyEnc);
+  const hasUpstoxApiSecret = Boolean(row?.upstoxApiSecretEnc);
+  const hasUpstox = hasDbUpstox;
 
-  const upstoxSource: 'db' | 'owner_env' | 'none' = hasDbUpstox ? 'db' : envUpstoxTok || envUpstoxKey ? 'owner_env' : 'none';
+  const upstoxSource: 'db' | 'owner_env' | 'none' = hasDbUpstox ? 'db' : 'none';
 
   const hasDbTg = Boolean(row?.telegramBotTokenEnc && row?.telegramChatIdEnc);
-  const hasEnvTg = Boolean(envTgBot && envTgChat);
-  const hasTelegram = hasDbTg || hasEnvTg;
-  const telegramSource: 'db' | 'owner_env' | 'none' = hasDbTg ? 'db' : hasEnvTg ? 'owner_env' : 'none';
+  const hasTelegram = hasDbTg;
+  const telegramSource: 'db' | 'owner_env' | 'none' = hasDbTg ? 'db' : 'none';
 
   const hasDbMssql = Boolean(row?.mssqlConnEnc);
-  const hasMssql = hasDbMssql || Boolean(envMssql);
-  const mssqlSource: 'db' | 'owner_env' | 'none' = hasDbMssql ? 'db' : envMssql ? 'owner_env' : 'none';
-
-  const usesOwnerEnv = upstoxSource === 'owner_env' || telegramSource === 'owner_env' || mssqlSource === 'owner_env';
+  const hasMssql = hasDbMssql;
+  const mssqlSource: 'db' | 'owner_env' | 'none' = hasDbMssql ? 'db' : 'none';
 
   return {
     has_upstox: hasUpstox,
     has_upstox_token: hasUpstoxToken,
     has_upstox_api_key: hasUpstoxApiKey,
     has_upstox_api_secret: hasUpstoxApiSecret,
-    upstox_token_masked: dbUpstoxTok
-      ? maskSecret(dbUpstoxTok, 6, 4)
-      : row?.upstoxTokenMasked || (envUpstoxTok ? maskSecret(envUpstoxTok, 6, 4) : ''),
+    upstox_token_masked: dbUpstoxTok ? maskSecret(dbUpstoxTok, 6, 4) : row?.upstoxTokenMasked || '',
     upstox_token_exp: meta.expIso || row?.upstoxTokenExp || '',
-    upstox_token_expired: !activeUpstoxTok || meta.expired,
+    upstox_token_expired: !dbUpstoxTok || meta.expired,
     upstox_user_id: meta.userId || row?.upstoxUserId || '',
-    upstox_redirect_uri: row?.upstoxRedirectUri || (isOwner ? (process.env.UPSTOX_REDIRECT_URI || '').trim() : ''),
+    upstox_redirect_uri: row?.upstoxRedirectUri || '',
     upstox_source: upstoxSource,
     has_telegram: hasTelegram,
-    telegram_bot_token_masked: dbTgBot
-      ? maskSecret(dbTgBot, 6, 4)
-      : row?.telegramBotTokenMasked || (envTgBot ? maskSecret(envTgBot, 6, 4) : ''),
-    telegram_chat_id_masked: dbTgChat
-      ? `••••${dbTgChat.slice(-4)}`
-      : row?.telegramChatIdMasked || (envTgChat ? `••••${envTgChat.slice(-4)}` : ''),
+    telegram_bot_token_masked: dbTgBot ? maskSecret(dbTgBot, 6, 4) : row?.telegramBotTokenMasked || '',
+    telegram_chat_id_masked: dbTgChat ? `••••${dbTgChat.slice(-4)}` : row?.telegramChatIdMasked || '',
     telegram_source: telegramSource,
     has_mssql: hasMssql,
     mssql_source: mssqlSource,
-    uses_owner_env: usesOwnerEnv,
+    uses_owner_env: false,
     encryption_persistent: isEncryptionKeyPersistent(),
     integration_ready: hasUpstox || replayUnlocked,
     updated_at: row?.updatedAt instanceof Date ? row.updatedAt.toISOString() : '',
@@ -229,106 +192,36 @@ async function toPublicUser(row: UserRow): Promise<PublicAuthUser> {
   };
 }
 
+export async function syncUserRuntimeFromDb(userId: number) {
+  const [row] = await db.select().from(userIntegrations).where(eq(userIntegrations.userId, userId));
+  const upstoxTok = row ? decryptSecret(row.upstoxAccessTokenEnc || '') : '';
+  const upstoxKey = row ? decryptSecret(row.upstoxApiKeyEnc || '') : '';
+  const upstoxSecret = row ? decryptSecret(row.upstoxApiSecretEnc || '') : '';
+  const redirectUri = row ? row.upstoxRedirectUri || '' : '';
+  await updateUpstoxRuntimeConfig({
+    access_token: upstoxTok,
+    api_key: upstoxKey,
+    api_secret: upstoxSecret,
+    redirect_uri: redirectUri,
+    replace: true,
+  });
+  const tgBot = row ? decryptSecret(row.telegramBotTokenEnc || '') : '';
+  const tgChat = row ? decryptSecret(row.telegramChatIdEnc || '') : '';
+  await updateTelegramConfig(tgBot, tgChat, true);
+}
+
 export async function syncOwnerRuntimeFromDbOrEnv() {
   const [owner] = await db
     .select({ id: users.id })
     .from(users)
-    .where(eq(users.role, 'owner'))
     .orderBy(asc(users.id))
     .limit(1);
-
-  const [row] = owner
-    ? await db.select().from(userIntegrations).where(eq(userIntegrations.userId, owner.id))
-    : [];
-
-  const upstoxTok = decryptSecret(row?.upstoxAccessTokenEnc || '') || (process.env.UPSTOX_ACCESS_TOKEN || '').trim();
-  const upstoxKey = decryptSecret(row?.upstoxApiKeyEnc || '') || (process.env.UPSTOX_API_KEY || '').trim();
-  const upstoxSecret = decryptSecret(row?.upstoxApiSecretEnc || '') || (process.env.UPSTOX_API_SECRET || '').trim();
-  const redirectUri = row?.upstoxRedirectUri || (process.env.UPSTOX_REDIRECT_URI || '').trim();
-
-  if (upstoxTok || upstoxKey || upstoxSecret || redirectUri) {
-    await updateUpstoxRuntimeConfig({
-      access_token: upstoxTok || undefined,
-      api_key: upstoxKey || undefined,
-      api_secret: upstoxSecret || undefined,
-      redirect_uri: redirectUri || undefined,
-    });
+  if (owner) {
+    await syncUserRuntimeFromDb(owner.id);
   }
-
-  const tgBot = decryptSecret(row?.telegramBotTokenEnc || '') || (process.env.TELEGRAM_BOT_TOKEN || '').trim();
-  const tgChat = decryptSecret(row?.telegramChatIdEnc || '') || (process.env.TELEGRAM_CHAT_ID || '').trim();
-  if (tgBot || tgChat) {
-    await updateTelegramConfig(tgBot || undefined, tgChat || undefined);
-  }
-}
-
-async function ensureSingleOwnerRow(username: string, displayName: string, email: string, password: string): Promise<UserRow> {
-  const [existing] = await db
-    .select()
-    .from(users)
-    .where(eq(users.role, 'owner'))
-    .orderBy(asc(users.id))
-    .limit(1);
-
-  const now = new Date();
-  const { hash, salt } = hashPassword(password);
-
-  if (existing) {
-    const [updated] = await db
-      .update(users)
-      .set({
-        username,
-        displayName,
-        email,
-        passwordHash: hash,
-        passwordSalt: salt,
-        role: 'owner',
-        updatedAt: now,
-      })
-      .where(eq(users.id, existing.id))
-      .returning();
-    await ensureUserIntegrationRow(updated.id);
-    await ensureUserWorkspaceDefaults(updated.id);
-    return updated;
-  }
-
-  const [inserted] = await db
-    .insert(users)
-    .values({
-      uid: `owner:${username}`,
-      username,
-      displayName,
-      email,
-      passwordHash: hash,
-      passwordSalt: salt,
-      role: 'owner',
-      replayUnlocked: false,
-      createdAt: now,
-      updatedAt: now,
-    })
-    .returning();
-
-  await ensureUserIntegrationRow(inserted.id);
-  await ensureUserWorkspaceDefaults(inserted.id);
-  clearOwnerIdCache();
-  return inserted;
 }
 
 export async function registerUser(input: { username: string; password: string; display_name?: string; email?: string }) {
-  const envCfg = getOwnerEnvConfig();
-  if (envCfg.envManaged) {
-    const err = new Error('Single-user owner credentials are managed by server environment. Registration is disabled.');
-    (err as { status?: number }).status = 403;
-    throw err;
-  }
-
-  const [cntRow] = await db.select({ cnt: count() }).from(users);
-  if (Number(cntRow?.cnt ?? 0) > 0) {
-    const err = new Error('Single-user mode: the owner account is already set up. Please sign in.');
-    (err as { status?: number }).status = 403;
-    throw err;
-  }
-
   const rawIdentifier = String(input.username || '').trim().toLowerCase();
   const password = String(input.password || '');
   const inputEmail = String(input.email || '').trim().toLowerCase().slice(0, 120);
@@ -337,9 +230,9 @@ export async function registerUser(input: { username: string; password: string; 
   let email = inputEmail;
   if (rawIdentifier.includes('@')) {
     if (!email) email = rawIdentifier.slice(0, 120);
-    const localPart = rawIdentifier.split('@')[0] || 'owner';
+    const localPart = rawIdentifier.split('@')[0] || 'user';
     username = localPart.replace(/[^a-z0-9._-]/g, '').slice(0, 32);
-    if (username.length < 3) username = `${username}_owner`.slice(0, 32);
+    if (username.length < 3) username = `${username}_user`.slice(0, 32);
   }
   const displayName = String(input.display_name || '').trim().slice(0, 60) || username;
 
@@ -353,15 +246,59 @@ export async function registerUser(input: { username: string; password: string; 
     throw new Error('Please enter a valid email address or leave it blank.');
   }
 
-  const inserted = await ensureSingleOwnerRow(username, displayName, email, password);
-  await syncOwnerRuntimeFromDbOrEnv();
+  const [dupUser] = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(eq(users.username, username))
+    .limit(1);
+  if (dupUser) {
+    const err = new Error('That username is already registered. Please sign in or pick another.');
+    (err as { status?: number }).status = 409;
+    throw err;
+  }
+
+  if (email) {
+    const [dupEmail] = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.email, email))
+      .limit(1);
+    if (dupEmail) {
+      const err = new Error('That email is already registered. Please sign in.');
+      (err as { status?: number }).status = 409;
+      throw err;
+    }
+  }
+
+  // Everyone gets standard user role and configures their own integrations in DB
+  const now = new Date();
+  const { hash, salt } = hashPassword(password);
+  const [inserted] = await db
+    .insert(users)
+    .values({
+      uid: `user:${username}:${now.getTime()}`,
+      username,
+      displayName,
+      email,
+      passwordHash: hash,
+      passwordSalt: salt,
+      role: 'user',
+      replayUnlocked: false,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .returning();
+
+  await ensureUserIntegrationRow(inserted.id);
+  await ensureUserWorkspaceDefaults(inserted.id);
+  await syncUserRuntimeFromDb(inserted.id);
 
   const user = await toPublicUser(inserted);
-  const token = signJwt({ sub: user.id, username: user.username, role: 'owner' });
+  const token = signJwt({ sub: user.id, username: user.username, role: 'user' });
   return {
     token,
     user,
-    integrations: await getUserIntegrationsMasked(user.id, 'owner', user.replay_unlocked),
+    integrations: await getUserIntegrationsMasked(user.id, 'user', user.replay_unlocked),
   };
 }
 
@@ -372,47 +309,29 @@ export async function loginUser(input: { username: string; password: string }) {
     throw new Error('Username and password are required.');
   }
 
-  const envCfg = getOwnerEnvConfig();
-  if (envCfg.envManaged) {
-    const idMatches = identifier === envCfg.username || (Boolean(envCfg.email) && identifier === envCfg.email);
-    const pwMatches = safeEqualSecret(password, envCfg.password);
-    if (!idMatches || !pwMatches) {
-      throw new Error('Invalid username or password.');
-    }
-    const ownerRow = await ensureSingleOwnerRow(envCfg.username, envCfg.displayName, envCfg.email, envCfg.password);
-    await syncOwnerRuntimeFromDbOrEnv();
-    const user = await toPublicUser(ownerRow);
-    const token = signJwt({ sub: user.id, username: user.username, role: 'owner' });
-    return {
-      token,
-      user,
-      integrations: await getUserIntegrationsMasked(user.id, 'owner', user.replay_unlocked),
-    };
-  }
-
   const [row] = await db
     .select()
     .from(users)
     .where(or(eq(users.username, identifier), eq(users.email, identifier)))
     .limit(1);
 
-  if (
-    !row ||
-    row.role !== 'owner' ||
-    !row.passwordHash ||
-    !row.passwordSalt ||
-    !verifyPassword(password, row.passwordHash, row.passwordSalt)
-  ) {
-    throw new Error('Invalid username or password.');
+  if (!row) {
+    throw new Error('Account not found. Please create an account first.');
   }
 
-  await syncOwnerRuntimeFromDbOrEnv();
+  if (!row.passwordHash || !row.passwordSalt || !verifyPassword(password, row.passwordHash, row.passwordSalt)) {
+    throw new Error('Incorrect password. Please try again.');
+  }
+
+  await syncUserRuntimeFromDb(row.id);
+
   const user = await toPublicUser(row);
-  const token = signJwt({ sub: user.id, username: user.username, role: 'owner' });
+  const role: UserRole = row.role === 'owner' ? 'owner' : 'user';
+  const token = signJwt({ sub: user.id, username: user.username, role });
   return {
     token,
     user,
-    integrations: await getUserIntegrationsMasked(user.id, 'owner', user.replay_unlocked),
+    integrations: await getUserIntegrationsMasked(user.id, role, user.replay_unlocked),
   };
 }
 
@@ -420,6 +339,8 @@ export async function revokeJwt(jti: string, exp: number) {
   const nowSec = Math.floor(Date.now() / 1000);
   await db.delete(revokedJtis).where(lte(revokedJtis.expiresAt, nowSec));
   await db.insert(revokedJtis).values({ jti, expiresAt: exp }).onConflictDoNothing({ target: revokedJtis.jti });
+  await updateUpstoxRuntimeConfig({ replace: true });
+  await updateTelegramConfig('', '', true);
 }
 
 export function requireJwt(req: AuthRequest, res: Response, next: NextFunction) {
@@ -447,7 +368,7 @@ export function requireJwt(req: AuthRequest, res: Response, next: NextFunction) 
         return;
       }
       const [row] = await db.select().from(users).where(eq(users.id, claims.sub)).limit(1);
-      if (!row || row.role !== 'owner') {
+      if (!row) {
         res.status(401).json({ error: 'Account no longer exists.' });
         return;
       }
@@ -543,19 +464,7 @@ export async function saveUserIntegrations(
     })
     .where(eq(userIntegrations.userId, userId));
 
-  if (role === 'owner') {
-    if (upstoxTok || upstoxKey || upstoxSecret || typeof input.upstox_redirect_uri === 'string') {
-      await updateUpstoxRuntimeConfig({
-        access_token: upstoxTok || undefined,
-        api_key: upstoxKey || undefined,
-        api_secret: upstoxSecret || undefined,
-        redirect_uri: redirectUri || undefined,
-      });
-    }
-    if (tgBot || tgChat) {
-      await updateTelegramConfig(tgBot || undefined, tgChat || undefined);
-    }
-  }
+  await syncUserRuntimeFromDb(userId);
 
   return getUserIntegrationsMasked(userId, role, replayUnlocked);
 }
@@ -564,11 +473,31 @@ export async function clearUserIntegration(
   userId: number,
   role: UserRole,
   replayUnlocked: boolean,
-  kind: 'upstox' | 'telegram' | 'mssql'
+  kind: 'upstox' | 'telegram' | 'mssql' | 'all'
 ): Promise<UserIntegrationsMasked> {
   await ensureUserIntegrationRow(userId);
   const now = new Date();
-  if (kind === 'upstox') {
+  if (kind === 'all') {
+    await db
+      .update(userIntegrations)
+      .set({
+        upstoxAccessTokenEnc: '',
+        upstoxApiKeyEnc: '',
+        upstoxApiSecretEnc: '',
+        upstoxRedirectUri: '',
+        upstoxTokenMasked: '',
+        upstoxTokenExp: '',
+        upstoxUserId: '',
+        upstoxLastStatus: 'not_configured',
+        telegramBotTokenEnc: '',
+        telegramChatIdEnc: '',
+        telegramBotTokenMasked: '',
+        telegramChatIdMasked: '',
+        mssqlConnEnc: '',
+        updatedAt: now,
+      })
+      .where(eq(userIntegrations.userId, userId));
+  } else if (kind === 'upstox') {
     await db
       .update(userIntegrations)
       .set({
@@ -600,9 +529,7 @@ export async function clearUserIntegration(
       .set({ mssqlConnEnc: '', updatedAt: now })
       .where(eq(userIntegrations.userId, userId));
   }
-  if (role === 'owner') {
-    await syncOwnerRuntimeFromDbOrEnv();
-  }
+  await syncUserRuntimeFromDb(userId);
   return getUserIntegrationsMasked(userId, role, replayUnlocked);
 }
 

@@ -96,6 +96,10 @@ export class AuthBll {
   ) {
     return clearUserIntegration(userId, role, replayUnlocked, kind);
   }
+
+  async removeAllUserIntegrations(userId: number, role: 'owner' | 'user', replayUnlocked: boolean) {
+    return clearUserIntegration(userId, role, replayUnlocked, 'all');
+  }
 }
 
 export const authBll = new AuthBll();

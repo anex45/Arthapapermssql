@@ -173,12 +173,14 @@ export interface MarketWindowMetaDto {
   label: string;
   scenario?: ReplayScenarioValue;
   data_source?: DataSourceTypeValue;
+  calendar_source?: 'upstox_historical' | 'upstox_holidays' | 'weekday_fallback';
   bars?: number;
 }
 
 export interface ReplayStateDto {
   scenario: ReplayScenarioValue;
   data_source: DataSourceTypeValue;
+  calendar_source?: 'upstox_historical' | 'upstox_holidays' | 'weekday_fallback';
   cursor: number;
   total_bars: number;
   current_time: string;

@@ -59,18 +59,21 @@ Configure the single `MSSQL_CONNECTION_STRING` in `.env`:
 
 ---
 
-## 2. Single-User Owner Authentication (Database + JWT)
+## 2. Authentication (Normal Login & Register for Everyone)
 
-arthapaper-msssql is locked to a **single owner account** using HMAC-SHA256 JWT tokens:
+arthapaper-msssql uses standard database authentication with HMAC-SHA256 JWT tokens — identical for every user (including the owner):
 
-1. **Recommended — Server Environment Secrets (Persists Across Resets):**
-   - Set `OWNER_USERNAME`, `OWNER_EMAIL`, and `OWNER_PASSWORD` in `.env` (locally) or in **Settings → Secrets** (when hosted).
-   - When `OWNER_PASSWORD` is configured, public registration is permanently disabled, only that single owner can sign in, and the server automatically recreates/syncs the owner record if the database resets.
-2. **One-Time First-Run Setup (When `OWNER_PASSWORD` Is Unset):**
-   - On first visit with an empty database, claim the single owner account via **Claim Owner Account**.
-   - Once claimed, registration locks permanently. Passwords are hashed with salted `scrypt` and verified in constant time.
-   - Setting `OWNER_PASSWORD` in server environment variables always overrides any claimed password.
-3. **Sessions:**
+1. **Open Registration & Direct Login:**
+   - Anyone can create an account from the **Create Account** tab (using a username or email and password of at least 8 characters).
+   - Registering logs you straight into your workspace.
+   - Passwords are hashed with salted `scrypt` and verified in constant time.
+2. **Clear Sign-In Errors:**
+   - Signing in with an unregistered account returns `"Account not found. Please create an account first."`.
+   - Entering the wrong password returns `"Incorrect password. Please try again."`.
+3. **No `.env` Owner Bypass:**
+   - There are no `OWNER_USERNAME`, `OWNER_EMAIL`, or `OWNER_PASSWORD` variables required in `.env`.
+   - Nobody automatically inherits server `.env` Upstox or Telegram credentials.
+4. **Sessions:**
    - Protected `/api/*` routes verify a signed JWT Bearer token kept in browser memory and checked against `dbo.revoked_jtis` on every request.
 
 ---
@@ -86,8 +89,10 @@ arthapaper-msssql is locked to a **single owner account** using HMAC-SHA256 JWT 
 
 ---
 
-## 4. Optional: Live Upstox Data & Telegram Bot
+## 4. Upstox Data & Telegram Bot (Configured Per User in the App)
 
-- **Replay Mode (No API keys needed):** Click **Use Replay Mode** to trade historical candle sessions (`trending_bull`, `trending_bear`, `choppy_range`, `breakout_rally`).
-- **Live Upstox Feeds:** Provide `UPSTOX_API_KEY`, `UPSTOX_API_SECRET`, and `UPSTOX_ACCESS_TOKEN` in `.env` or save them in encrypted storage via the UI **Integrations** tab.
-- **Telegram Bot:** Add `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` to receive real-time execution alerts and send slash commands (`/status`, `/positions`, `/kill`).
+Upstox and Telegram credentials are **no longer read from `.env`**. Only `MSSQL_CONNECTION_STRING` and `CREDENTIALS_ENCRYPTION_KEY` (plus optional `JWT_SECRET`) are needed in your local `.env` — if you still have old `OWNER_*`, `UPSTOX_*`, or `TELEGRAM_*` lines in your local `.env`, you can remove them.
+
+- **Replay Mode (No API keys needed):** Click **Use Replay Mode** to practice on market-day candle sessions (`trending_bull`, `trending_bear`, `choppy_range`, `breakout_rally`) across selectable dates and durations.
+- **Live Upstox Feeds (Per Account):** After signing in, open **Integrations** and save your own `API Key`, `API Secret`, `Redirect URI`, or daily access token. Credentials are encrypted with AES-256-GCM inside MSSQL (`dbo.user_integrations`), and you can generate/verify tokens and sync live quotes directly from that page.
+- **Telegram Bot (Per Account):** In **Integrations**, save your own bot token and chat ID (encrypted in MSSQL) to receive trade alerts and run two-way slash commands (`/status`, `/pnl`, `/positions`, `/suggest`, `/goal`, `/pause`, `/auto`, `/squareoff`).

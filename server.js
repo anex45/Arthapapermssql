@@ -1299,9 +1299,6 @@ async function resolveOwnerUserId() {
   }
   return 1;
 }
-function clearOwnerIdCache() {
-  cachedOwnerId = null;
-}
 async function ensureUserWorkspaceDefaults(userId) {
   const cap = Number(process.env.CAPITAL_PER_STOCK) || 1e4;
   const target = Number(process.env.NET_TARGET_PER_TRADE) || 100;
@@ -1620,123 +1617,463 @@ async function logTelegram(direction, commandOrType, message, status) {
   }
 }
 
-// server/auth.ts
-import { asc as asc2, count as count2, eq as eq4, lte, or } from "drizzle-orm";
+// server/paperEngine.ts
+import { and, asc as asc2, count as count2, eq as eq4 } from "drizzle-orm";
 
-// server/cryptoBox.ts
-import crypto from "crypto";
-var EPHEMERAL_JWT_KEY = crypto.randomBytes(32);
-var EPHEMERAL_ENC_KEY = crypto.randomBytes(32);
-function getJwtKey() {
-  const raw = (process.env.JWT_SECRET || "").trim();
-  if (!raw) return EPHEMERAL_JWT_KEY;
-  return crypto.createHash("sha256").update(raw).digest();
-}
-function getEncryptionKey() {
-  const raw = (process.env.CREDENTIALS_ENCRYPTION_KEY || "").trim();
-  if (!raw) return EPHEMERAL_ENC_KEY;
-  return crypto.createHash("sha256").update(raw).digest();
-}
-function isEncryptionKeyPersistent() {
-  return Boolean((process.env.CREDENTIALS_ENCRYPTION_KEY || "").trim());
-}
-function encryptSecret(plaintext) {
-  const clean = plaintext.trim();
-  if (!clean) return "";
-  const iv = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv("aes-256-gcm", getEncryptionKey(), iv);
-  const encrypted = Buffer.concat([cipher.update(clean, "utf8"), cipher.final()]);
-  const tag = cipher.getAuthTag();
-  return `${iv.toString("base64url")}.${tag.toString("base64url")}.${encrypted.toString("base64url")}`;
-}
-function decryptSecret(packed) {
-  if (!packed) return "";
-  const parts = packed.split(".");
-  if (parts.length !== 3) return "";
-  try {
-    const [ivB64, tagB64, dataB64] = parts;
-    const decipher = crypto.createDecipheriv(
-      "aes-256-gcm",
-      getEncryptionKey(),
-      Buffer.from(ivB64, "base64url")
-    );
-    decipher.setAuthTag(Buffer.from(tagB64, "base64url"));
-    const dec = Buffer.concat([decipher.update(Buffer.from(dataB64, "base64url")), decipher.final()]);
-    return dec.toString("utf8");
-  } catch {
-    return "";
+// server/fees.ts
+var r2 = (n) => Math.round(n * 100) / 100;
+function computeNseIntradayCharges(entryPrice, exitPrice, qty, direction = "BUY", slippageBps = 5) {
+  if (qty <= 0 || entryPrice <= 0 || exitPrice <= 0) {
+    return {
+      buy_turnover: 0,
+      sell_turnover: 0,
+      total_turnover: 0,
+      brokerage: 0,
+      stt: 0,
+      exchange_txn: 0,
+      sebi: 0,
+      stamp_duty: 0,
+      gst: 0,
+      regulatory_charges: 0,
+      slippage: 0,
+      total_charges: 0,
+      gross_pnl: 0,
+      net_pnl: 0,
+      breakeven_points: 0
+    };
   }
-}
-function hashPassword(password) {
-  const salt = crypto.randomBytes(16).toString("hex");
-  const hash = crypto.scryptSync(password, salt, 64).toString("hex");
-  return { hash, salt };
-}
-function verifyPassword(password, hashHex, saltHex) {
-  if (!password || !hashHex || !saltHex) return false;
-  try {
-    const computed = crypto.scryptSync(password, saltHex, 64);
-    const stored = Buffer.from(hashHex, "hex");
-    if (computed.length !== stored.length) return false;
-    return crypto.timingSafeEqual(computed, stored);
-  } catch {
-    return false;
-  }
-}
-function safeEqualSecret(a, b) {
-  if (!a || !b) return false;
-  const ha = crypto.createHash("sha256").update(a, "utf8").digest();
-  const hb = crypto.createHash("sha256").update(b, "utf8").digest();
-  return crypto.timingSafeEqual(ha, hb);
-}
-function signJwt(claims, ttlSeconds = 60 * 60 * 24 * 7) {
-  const header = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url");
-  const now = Math.floor(Date.now() / 1e3);
-  const fullClaims = {
-    sub: claims.sub,
-    username: claims.username,
-    role: claims.role,
-    jti: crypto.randomBytes(16).toString("hex"),
-    iat: now,
-    exp: now + ttlSeconds
+  const isBuy = direction === "BUY";
+  const buyPrice = isBuy ? entryPrice : exitPrice;
+  const sellPrice = isBuy ? exitPrice : entryPrice;
+  const buyTurnover = buyPrice * qty;
+  const sellTurnover = sellPrice * qty;
+  const totalTurnover = buyTurnover + sellTurnover;
+  const brokerage = Math.min(20, buyTurnover * 3e-4) + Math.min(20, sellTurnover * 3e-4);
+  const stt = sellTurnover * 25e-5;
+  const exchangeTxn = totalTurnover * 297e-7;
+  const sebi = totalTurnover * 1e-6;
+  const stampDuty = buyTurnover * 3e-5;
+  const gst = 0.18 * (brokerage + exchangeTxn + sebi);
+  const regulatoryCharges = brokerage + stt + exchangeTxn + sebi + stampDuty + gst;
+  const slippage = totalTurnover * (slippageBps / 1e4);
+  const totalCharges = regulatoryCharges + slippage;
+  const grossPnl = isBuy ? (exitPrice - entryPrice) * qty : (entryPrice - exitPrice) * qty;
+  const netPnl = grossPnl - totalCharges;
+  return {
+    buy_turnover: r2(buyTurnover),
+    sell_turnover: r2(sellTurnover),
+    total_turnover: r2(totalTurnover),
+    brokerage: r2(brokerage),
+    stt: r2(stt),
+    exchange_txn: r2(exchangeTxn),
+    sebi: r2(sebi),
+    stamp_duty: r2(stampDuty),
+    gst: r2(gst),
+    regulatory_charges: r2(regulatoryCharges),
+    slippage: r2(slippage),
+    total_charges: r2(totalCharges),
+    gross_pnl: r2(grossPnl),
+    net_pnl: r2(netPnl),
+    breakeven_points: r2(totalCharges / qty)
   };
-  const payload = Buffer.from(JSON.stringify(fullClaims)).toString("base64url");
-  const data = `${header}.${payload}`;
-  const sig = crypto.createHmac("sha256", getJwtKey()).update(data).digest("base64url");
-  return `${data}.${sig}`;
 }
-function verifyJwt(token) {
-  if (!token) return null;
-  const parts = token.split(".");
-  if (parts.length !== 3) return null;
-  const [header, payload, sig] = parts;
-  try {
-    const data = `${header}.${payload}`;
-    const expected = crypto.createHmac("sha256", getJwtKey()).update(data).digest();
-    const provided = Buffer.from(sig, "base64url");
-    if (expected.length !== provided.length || !crypto.timingSafeEqual(expected, provided)) {
-      return null;
-    }
-    const claims = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
-    const now = Math.floor(Date.now() / 1e3);
-    if (typeof claims.sub !== "number" || typeof claims.username !== "string" || claims.role !== "owner" && claims.role !== "user" || typeof claims.jti !== "string" || typeof claims.exp !== "number" || claims.exp <= now) {
-      return null;
-    }
-    return claims;
-  } catch {
-    return null;
+function solveTargetForNetProfit(entryPrice, qty, targetNetProfit, direction = "BUY", slippageBps = 5) {
+  if (qty <= 0 || entryPrice <= 0) {
+    return {
+      target_price: entryPrice,
+      move_points: 0,
+      move_pct: 0,
+      gross_needed: 0,
+      charges: computeNseIntradayCharges(0, 0, 0, direction, slippageBps)
+    };
   }
+  const isBuy = direction === "BUY";
+  const sign = isBuy ? 1 : -1;
+  let exitPrice = entryPrice + sign * ((targetNetProfit + 15) / qty);
+  for (let i = 0; i < 18; i++) {
+    if (exitPrice <= 0.05) {
+      exitPrice = 0.05;
+      break;
+    }
+    const res = computeNseIntradayCharges(entryPrice, exitPrice, qty, direction, slippageBps);
+    const diff = targetNetProfit - res.net_pnl;
+    if (Math.abs(diff) < 0.02) break;
+    exitPrice += sign * (diff / qty);
+  }
+  const tick = 0.05;
+  exitPrice = isBuy ? Math.ceil(exitPrice / tick) * tick : Math.max(tick, Math.floor(exitPrice / tick) * tick);
+  const charges = computeNseIntradayCharges(entryPrice, exitPrice, qty, direction, slippageBps);
+  return {
+    target_price: r2(exitPrice),
+    move_points: r2(Math.abs(exitPrice - entryPrice)),
+    move_pct: Math.round(Math.abs(exitPrice - entryPrice) / entryPrice * 1e5) / 1e3,
+    gross_needed: charges.gross_pnl,
+    charges
+  };
 }
-function maskSecret(value, head = 4, tail = 4) {
-  if (!value) return "";
-  if (value.length <= head + tail + 2) return "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022";
-  return `${value.slice(0, head)}\u2022\u2022\u2022\u2022${value.slice(-tail)}`;
+
+// server/instruments.ts
+var NSE_UNIVERSE = [
+  { symbol: "RELIANCE", name: "Reliance Industries", sector: "Energy", instrument_key: "NSE_EQ|INE002A01018", base_price: 2486, volatility: 24e-4, avg_volume: 62e3 },
+  { symbol: "HDFCBANK", name: "HDFC Bank Ltd", sector: "Banking", instrument_key: "NSE_EQ|INE040A01034", base_price: 1692, volatility: 22e-4, avg_volume: 94e3 },
+  { symbol: "ICICIBANK", name: "ICICI Bank Ltd", sector: "Banking", instrument_key: "NSE_EQ|INE090A01021", base_price: 1278, volatility: 26e-4, avg_volume: 88e3 },
+  { symbol: "INFY", name: "Infosys Ltd", sector: "IT", instrument_key: "NSE_EQ|INE009A01021", base_price: 1894, volatility: 25e-4, avg_volume: 54e3 },
+  { symbol: "TCS", name: "Tata Consultancy Services", sector: "IT", instrument_key: "NSE_EQ|INE467B01029", base_price: 4148, volatility: 2e-3, avg_volume: 28e3 },
+  { symbol: "SBIN", name: "State Bank of India", sector: "PSU Bank", instrument_key: "NSE_EQ|INE062A01020", base_price: 836, volatility: 31e-4, avg_volume: 112e3 },
+  { symbol: "TATAMOTORS", name: "Tata Motors Ltd", sector: "Auto", instrument_key: "NSE_EQ|INE155A01022", base_price: 924, volatility: 34e-4, avg_volume: 98e3 },
+  { symbol: "AXISBANK", name: "Axis Bank Ltd", sector: "Banking", instrument_key: "NSE_EQ|INE238A01034", base_price: 1164, volatility: 27e-4, avg_volume: 71e3 },
+  { symbol: "BHARTIARTL", name: "Bharti Airtel Ltd", sector: "Telecom", instrument_key: "NSE_EQ|INE397D01024", base_price: 1612, volatility: 23e-4, avg_volume: 49e3 },
+  { symbol: "ITC", name: "ITC Ltd", sector: "FMCG", instrument_key: "NSE_EQ|INE154A01025", base_price: 478, volatility: 19e-4, avg_volume: 145e3 },
+  { symbol: "HINDUNILVR", name: "Hindustan Unilever Ltd", sector: "FMCG", instrument_key: "NSE_EQ|INE030A01027", base_price: 2385, volatility: 18e-4, avg_volume: 32e3 },
+  { symbol: "KOTAKBANK", name: "Kotak Mahindra Bank", sector: "Banking", instrument_key: "NSE_EQ|INE237A01028", base_price: 1794, volatility: 24e-4, avg_volume: 51e3 },
+  { symbol: "LT", name: "Larsen & Toubro Ltd", sector: "Infra", instrument_key: "NSE_EQ|INE018A01030", base_price: 3560, volatility: 23e-4, avg_volume: 27e3 },
+  { symbol: "SUNPHARMA", name: "Sun Pharmaceutical Ind.", sector: "Pharma", instrument_key: "NSE_EQ|INE044A01036", base_price: 1842, volatility: 22e-4, avg_volume: 34e3 },
+  { symbol: "WIPRO", name: "Wipro Ltd", sector: "IT", instrument_key: "NSE_EQ|INE075A01022", base_price: 542, volatility: 28e-4, avg_volume: 86e3 },
+  { symbol: "BAJFINANCE", name: "Bajaj Finance Ltd", sector: "NBFC", instrument_key: "NSE_EQ|INE296A01024", base_price: 6890, volatility: 31e-4, avg_volume: 22e3 },
+  { symbol: "MARUTI", name: "Maruti Suzuki India", sector: "Auto", instrument_key: "NSE_EQ|INE585B01010", base_price: 11420, volatility: 24e-4, avg_volume: 14e3 },
+  { symbol: "ASIANPAINT", name: "Asian Paints Ltd", sector: "Consumer", instrument_key: "NSE_EQ|INE021A01026", base_price: 2492, volatility: 21e-4, avg_volume: 29e3 }
+];
+var REPLAY_SCENARIOS = [
+  { id: "trending_bull", label: "Trending Bull Session", description: "Clean ORB breakout with rising institutional RVOL and steady VWAP support.", session_date: "Simulated \xB7 Bull Trend" },
+  { id: "breakout_rally", label: "High-Volatility Breakout", description: "Sharp mid-morning expansion favoring momentum RVOL breakouts and trailing stops.", session_date: "Simulated \xB7 High Volatility" },
+  { id: "trending_bear", label: "Trending Bear Session", description: "Consistent selling below VWAP ideal for testing intraday SHORT strategies.", session_date: "Simulated \xB7 Bear Trend" },
+  { id: "choppy_range", label: "Choppy Sideways Day", description: "Low-ADX mean-reverting range designed to verify regime filters & kill switches.", session_date: "Simulated \xB7 Choppy Range" }
+];
+var MAX_MARKET_DAYS = 60;
+var ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+function isValidDateString(value) {
+  if (typeof value !== "string" || !ISO_DATE_RE.test(value.trim())) return false;
+  const s = value.trim();
+  const d = /* @__PURE__ */ new Date(`${s}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+}
+function parseUtcDate(dateStr) {
+  return /* @__PURE__ */ new Date(`${dateStr}T00:00:00Z`);
+}
+function formatUtcDate(d) {
+  return d.toISOString().slice(0, 10);
+}
+function getIstTodayString() {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).formatToParts(/* @__PURE__ */ new Date());
+  const y = parts.find((p) => p.type === "year")?.value ?? "2026";
+  const m = parts.find((p) => p.type === "month")?.value ?? "01";
+  const d = parts.find((p) => p.type === "day")?.value ?? "01";
+  return `${y}-${m}-${d}`;
+}
+var upstoxClosedDates = /* @__PURE__ */ new Set();
+var upstoxSpecialOpenDates = /* @__PURE__ */ new Set();
+var upstoxHolidayDescriptions = /* @__PURE__ */ new Map();
+var upstoxHolidaysSyncedAt = 0;
+function setUpstoxMarketCalendar(closedDates, specialOpenDates = [], descriptions) {
+  upstoxClosedDates = new Set(Array.from(closedDates).filter((d) => isValidDateString(d)));
+  upstoxSpecialOpenDates = new Set(Array.from(specialOpenDates).filter((d) => isValidDateString(d)));
+  upstoxHolidayDescriptions = new Map(Object.entries(descriptions || {}));
+  upstoxHolidaysSyncedAt = Date.now();
+}
+function getUpstoxCalendarInfo() {
+  return {
+    synced: upstoxHolidaysSyncedAt > 0,
+    synced_at: upstoxHolidaysSyncedAt ? new Date(upstoxHolidaysSyncedAt).toISOString() : "",
+    closed_count: upstoxClosedDates.size,
+    special_open_count: upstoxSpecialOpenDates.size,
+    descriptions: Object.fromEntries(upstoxHolidayDescriptions.entries())
+  };
+}
+function isMarketDay(d) {
+  const dateStr = formatUtcDate(d);
+  if (upstoxClosedDates.has(dateStr)) return false;
+  if (upstoxSpecialOpenDates.has(dateStr)) return true;
+  const day = d.getUTCDay();
+  return day !== 0 && day !== 6;
+}
+function getLatestMarketDay(refDateStr) {
+  const todayStr = getIstTodayString();
+  const baseStr = isValidDateString(refDateStr) ? refDateStr.trim() : todayStr;
+  const capped = baseStr > todayStr ? todayStr : baseStr;
+  const d = parseUtcDate(capped);
+  let guard = 0;
+  while (!isMarketDay(d) && guard < 30) {
+    d.setUTCDate(d.getUTCDate() - 1);
+    guard += 1;
+  }
+  return formatUtcDate(d);
+}
+function getLastMarketDays(count6, endDateStr) {
+  const clamped = Math.max(1, Math.min(MAX_MARKET_DAYS, Math.floor(Number.isFinite(count6) ? count6 : 1)));
+  const d = parseUtcDate(getLatestMarketDay(endDateStr));
+  const dates = [];
+  let guard = 0;
+  while (dates.length < clamped && guard < MAX_MARKET_DAYS * 4) {
+    if (isMarketDay(d)) {
+      dates.push(formatUtcDate(d));
+    }
+    d.setUTCDate(d.getUTCDate() - 1);
+    guard += 1;
+  }
+  return dates.reverse();
+}
+function getMarketDaysInRange(startDateStr, endDateStr) {
+  const todayStr = getIstTodayString();
+  const a = isValidDateString(startDateStr) ? startDateStr.trim() : getLatestMarketDay();
+  const rawB = isValidDateString(endDateStr) ? endDateStr.trim() : a;
+  const b = rawB > todayStr ? todayStr : rawB;
+  if (a > todayStr) {
+    const err = new Error("From date cannot be in the future.");
+    err.status = 400;
+    throw err;
+  }
+  if (a > b) {
+    const err = new Error("Invalid date range: From date must be on or before To date.");
+    err.status = 400;
+    throw err;
+  }
+  const start = parseUtcDate(a);
+  const end = parseUtcDate(b);
+  const maxCalendarDays = MAX_MARKET_DAYS * 3;
+  const cursor = new Date(end.getTime());
+  const out = [];
+  let steps = 0;
+  while (cursor.getTime() >= start.getTime() && out.length < MAX_MARKET_DAYS && steps < maxCalendarDays) {
+    if (isMarketDay(cursor)) {
+      out.push(formatUtcDate(cursor));
+    }
+    cursor.setUTCDate(cursor.getUTCDate() - 1);
+    steps += 1;
+  }
+  if (out.length === 0) {
+    const err = new Error(`No NSE trading days between ${a} and ${b} (market closed / holidays).`);
+    err.status = 400;
+    throw err;
+  }
+  return out.reverse();
+}
+function formatMarketWindowLabel(dates) {
+  if (!dates.length) return getLatestMarketDay();
+  const first = dates[0];
+  const last = dates[dates.length - 1];
+  if (dates.length === 1) return `${last} (1 trading day)`;
+  return `${first} \u2192 ${last} (${dates.length} trading days)`;
+}
+function resolveMarketWindow(input) {
+  const todayStr = getIstTodayString();
+  const hasStart = isValidDateString(input?.start_date);
+  const hasEnd = isValidDateString(input?.end_date);
+  const startStr = hasStart ? String(input.start_date).trim() : "";
+  const rawEndStr = hasEnd ? String(input.end_date).trim() : "";
+  if (startStr && startStr > todayStr) {
+    const err = new Error("From date cannot be in the future.");
+    err.status = 400;
+    throw err;
+  }
+  if (rawEndStr && rawEndStr > todayStr) {
+    const err = new Error("To date cannot be in the future.");
+    err.status = 400;
+    throw err;
+  }
+  const endStr = rawEndStr;
+  if (startStr && endStr && startStr > endStr) {
+    const err = new Error("Invalid date range: From date must be on or before To date.");
+    err.status = 400;
+    throw err;
+  }
+  const rawDays = input?.market_days !== void 0 && input?.market_days !== null && input?.market_days !== "" ? Number(input.market_days) : void 0;
+  const validDays = rawDays !== void 0 && Number.isFinite(rawDays) && rawDays >= 1 ? Math.floor(rawDays) : void 0;
+  let dates;
+  if (Array.isArray(input?.resolved_dates) && input.resolved_dates.length > 0) {
+    const clean = Array.from(
+      new Set(input.resolved_dates.filter((d) => isValidDateString(d)))
+    ).sort();
+    dates = clean.slice(-MAX_MARKET_DAYS);
+    if (dates.length === 0) {
+      dates = getLastMarketDays(validDays ?? input?.fallback_days ?? 1, endStr || input?.fallback_end_date);
+    }
+  } else if (hasStart && hasEnd) {
+    dates = getMarketDaysInRange(startStr, endStr);
+  } else if (hasStart) {
+    dates = getMarketDaysInRange(startStr, todayStr);
+    if (validDays && dates.length > validDays) {
+      dates = dates.slice(0, validDays);
+    }
+  } else if (hasEnd) {
+    dates = getLastMarketDays(validDays ?? input?.fallback_days ?? 1, endStr);
+  } else {
+    dates = getLastMarketDays(validDays ?? input?.fallback_days ?? 1, input?.fallback_end_date);
+  }
+  return {
+    start_date: dates[0],
+    end_date: dates[dates.length - 1],
+    market_days: dates.length,
+    dates,
+    label: formatMarketWindowLabel(dates)
+  };
+}
+function seededRandom(seed) {
+  let s = seed >>> 0;
+  return () => {
+    s = s * 1664525 + 1013904223 >>> 0;
+    return s / 4294967296;
+  };
+}
+function hashString(str) {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+function generateSessionCandles(inst, scenario = "trending_bull", marketDate, startPriceOverride, includeDateInTime = false) {
+  const tradeDate = isValidDateString(marketDate) ? marketDate.trim() : getLatestMarketDay();
+  const seedKey = `${inst.symbol}:${scenario}:${tradeDate}`;
+  const rand = seededRandom(hashString(seedKey));
+  const bars = 72;
+  const candles = [];
+  let price = startPriceOverride && Number.isFinite(startPriceOverride) && startPriceOverride > 5 ? startPriceOverride * (0.9965 + rand() * 7e-3) : inst.base_price * (0.985 + rand() * 0.03);
+  const tick = (v) => Math.round(v / 0.05) * 0.05;
+  const r22 = (v) => Math.round(v * 100) / 100;
+  const symbolBias = hashString(inst.symbol) % 7 / 10 - 0.15;
+  const dayFactor = 0.72 + hashString(`${tradeDate}:${inst.symbol}`) % 65 / 100;
+  const dayDriftNudge = (hashString(tradeDate) % 11 - 5) / 1e4 * 0.8;
+  for (let i = 0; i < bars; i++) {
+    const minutes = 9 * 60 + 15 + i * 5;
+    const hh = String(Math.floor(minutes / 60)).padStart(2, "0");
+    const mm = String(minutes % 60).padStart(2, "0");
+    const hhmm = `${hh}:${mm}`;
+    const time = includeDateInTime ? `${tradeDate} ${hhmm}` : hhmm;
+    let drift = 0;
+    let volMult = 1;
+    if (scenario === "trending_bull") {
+      drift = (i < 4 ? 4e-4 : i < 36 ? 55e-5 + symbolBias * 4e-4 : 25e-5) * dayFactor + dayDriftNudge;
+      volMult = i < 6 ? 1.8 : i >= 4 && i <= 18 ? 1.45 : i >= 54 ? 1.3 : 0.9;
+    } else if (scenario === "trending_bear") {
+      drift = (i < 4 ? -3e-4 : i < 40 ? -55e-5 - Math.abs(symbolBias) * 25e-5 : -2e-4) * dayFactor + dayDriftNudge;
+      volMult = i < 6 ? 1.9 : i >= 6 && i <= 20 ? 1.5 : 0.95;
+    } else if (scenario === "breakout_rally") {
+      drift = (i < 10 ? i % 2 === 0 ? 3e-4 : -25e-5 : i < 34 ? 95e-5 + symbolBias * 3e-4 : -1e-4) * dayFactor + dayDriftNudge;
+      volMult = i >= 10 && i <= 26 ? 2.1 : i < 6 ? 1.5 : 0.85;
+    } else {
+      drift = Math.sin(i * 0.45 + hashString(tradeDate) % 6) * 55e-5 * dayFactor + dayDriftNudge * 0.5;
+      volMult = 0.72 + rand() * 0.35;
+    }
+    const noise = (rand() - 0.49) * inst.volatility * (scenario === "breakout_rally" ? 1.3 : 1);
+    const open = tick(price);
+    const close = tick(Math.max(5, open * (1 + drift + noise)));
+    const wickUp = Math.abs((rand() * 0.7 + 0.15) * inst.volatility * open);
+    const wickDn = Math.abs((rand() * 0.7 + 0.15) * inst.volatility * open);
+    const high = tick(Math.max(open, close) + wickUp);
+    const low = tick(Math.max(1, Math.min(open, close) - wickDn));
+    const volume = Math.round(inst.avg_volume * volMult * (0.65 + rand() * 0.85));
+    candles.push({
+      time,
+      date: tradeDate,
+      open: r22(open),
+      high: r22(high),
+      low: r22(low),
+      close: r22(close),
+      volume
+    });
+    price = close;
+  }
+  return candles;
+}
+function generateMultiDayCandles(inst, scenario = "trending_bull", window) {
+  const resolved = window && window.dates.length ? window : resolveMarketWindow({ market_days: 1 });
+  const multiDay = resolved.dates.length > 1;
+  const all = [];
+  let prevClose;
+  for (const tradeDate of resolved.dates) {
+    const dayBars = generateSessionCandles(inst, scenario, tradeDate, prevClose, multiDay);
+    if (dayBars.length) {
+      prevClose = dayBars[dayBars.length - 1].close;
+      all.push(...dayBars);
+    }
+  }
+  return all;
+}
+function findInstrument(symbol) {
+  return NSE_UNIVERSE.find((i) => i.symbol.toUpperCase() === symbol.toUpperCase());
+}
+
+// server/pythonRunner.ts
+import { execFile } from "child_process";
+import path from "path";
+var ALLOWED_SCRIPTS = /* @__PURE__ */ new Set([
+  "goal_planner.py",
+  "intraday_scanner.py",
+  "backtest_engine.py",
+  "optimizer_montecarlo.py",
+  "strategy_arena.py",
+  "portfolio_analytics.py",
+  "custom_runner.py"
+]);
+var PYTHON_DIR = path.resolve(process.cwd(), "python");
+var PYTHON_BIN = process.platform === "win32" ? "python" : "python3";
+var SENSITIVE_ENV_PREFIXES = ["SQL_", "UPSTOX_", "TELEGRAM_", "FIREBASE_"];
+var SENSITIVE_ENV_KEYS = /* @__PURE__ */ new Set([
+  "CREDENTIALS_ENCRYPTION_KEY",
+  "JWT_SECRET",
+  "MSSQL_CONNECTION_STRING",
+  "GEMINI_API_KEY",
+  "DATABASE_URL"
+]);
+function buildPythonEnv(scriptName) {
+  if (scriptName !== "custom_runner.py") {
+    return void 0;
+  }
+  const cleanEnv = {};
+  for (const [k, v] of Object.entries(process.env)) {
+    if (SENSITIVE_ENV_KEYS.has(k)) continue;
+    if (SENSITIVE_ENV_PREFIXES.some((prefix) => k.startsWith(prefix))) continue;
+    cleanEnv[k] = v;
+  }
+  cleanEnv.PYTHONDONTWRITEBYTECODE = "1";
+  return cleanEnv;
+}
+function runPythonJson(scriptName, payload, timeoutMs = 2e4) {
+  if (!ALLOWED_SCRIPTS.has(scriptName)) {
+    return Promise.reject(new Error(`Disallowed script: ${scriptName}`));
+  }
+  const scriptPath = path.resolve(PYTHON_DIR, scriptName);
+  if (!scriptPath.startsWith(PYTHON_DIR + path.sep)) {
+    return Promise.reject(new Error("Invalid script path"));
+  }
+  return new Promise((resolve, reject) => {
+    const child = execFile(
+      PYTHON_BIN,
+      [scriptPath],
+      {
+        timeout: timeoutMs,
+        maxBuffer: 8 * 1024 * 1024,
+        env: buildPythonEnv(scriptName)
+      },
+      (error, stdout, stderr) => {
+        if (error) {
+          return reject(new Error(stderr?.trim() || error.message));
+        }
+        try {
+          const parsed = JSON.parse(stdout);
+          resolve(parsed);
+        } catch (parseErr) {
+          reject(new Error(`Invalid JSON from ${scriptName}: ${parseErr.message}`));
+        }
+      }
+    );
+    if (child.stdin) {
+      child.stdin.write(JSON.stringify(payload));
+      child.stdin.end();
+    }
+  });
 }
 
 // server/telegramService.ts
 import { desc, eq as eq2 } from "drizzle-orm";
-var runtimeBotToken = process.env.TELEGRAM_BOT_TOKEN || "";
-var runtimeChatId = process.env.TELEGRAM_CHAT_ID || "";
+var runtimeBotToken = "";
+var runtimeChatId = "";
 var pollTimer = null;
 var commandHandler = null;
 function maskBotToken(tok) {
@@ -1763,7 +2100,15 @@ async function getTelegramStatus() {
     logs: logs.map(serializeTelegramLog)
   };
 }
-async function updateTelegramConfig(botToken, chatId) {
+async function updateTelegramConfig(botToken, chatId, replace = false) {
+  if (replace) {
+    runtimeBotToken = typeof botToken === "string" ? botToken.trim() : "";
+    runtimeChatId = typeof chatId === "string" ? chatId.trim() : "";
+    if ((!runtimeBotToken || !runtimeChatId) && pollTimer) {
+      await stopTelegramPolling();
+    }
+    return getTelegramStatus();
+  }
   if (typeof botToken === "string" && botToken.trim()) {
     runtimeBotToken = botToken.trim();
   }
@@ -1866,236 +2211,12 @@ async function testSimulateTelegramCommand(rawText) {
 }
 
 // server/upstoxService.ts
-import crypto2 from "crypto";
+import crypto from "crypto";
 import { eq as eq3 } from "drizzle-orm";
-
-// server/instruments.ts
-var NSE_UNIVERSE = [
-  { symbol: "RELIANCE", name: "Reliance Industries", sector: "Energy", instrument_key: "NSE_EQ|INE002A01018", base_price: 2486, volatility: 24e-4, avg_volume: 62e3 },
-  { symbol: "HDFCBANK", name: "HDFC Bank Ltd", sector: "Banking", instrument_key: "NSE_EQ|INE040A01034", base_price: 1692, volatility: 22e-4, avg_volume: 94e3 },
-  { symbol: "ICICIBANK", name: "ICICI Bank Ltd", sector: "Banking", instrument_key: "NSE_EQ|INE090A01021", base_price: 1278, volatility: 26e-4, avg_volume: 88e3 },
-  { symbol: "INFY", name: "Infosys Ltd", sector: "IT", instrument_key: "NSE_EQ|INE009A01021", base_price: 1894, volatility: 25e-4, avg_volume: 54e3 },
-  { symbol: "TCS", name: "Tata Consultancy Services", sector: "IT", instrument_key: "NSE_EQ|INE467B01029", base_price: 4148, volatility: 2e-3, avg_volume: 28e3 },
-  { symbol: "SBIN", name: "State Bank of India", sector: "PSU Bank", instrument_key: "NSE_EQ|INE062A01020", base_price: 836, volatility: 31e-4, avg_volume: 112e3 },
-  { symbol: "TATAMOTORS", name: "Tata Motors Ltd", sector: "Auto", instrument_key: "NSE_EQ|INE155A01022", base_price: 924, volatility: 34e-4, avg_volume: 98e3 },
-  { symbol: "AXISBANK", name: "Axis Bank Ltd", sector: "Banking", instrument_key: "NSE_EQ|INE238A01034", base_price: 1164, volatility: 27e-4, avg_volume: 71e3 },
-  { symbol: "BHARTIARTL", name: "Bharti Airtel Ltd", sector: "Telecom", instrument_key: "NSE_EQ|INE397D01024", base_price: 1612, volatility: 23e-4, avg_volume: 49e3 },
-  { symbol: "ITC", name: "ITC Ltd", sector: "FMCG", instrument_key: "NSE_EQ|INE154A01025", base_price: 478, volatility: 19e-4, avg_volume: 145e3 },
-  { symbol: "HINDUNILVR", name: "Hindustan Unilever Ltd", sector: "FMCG", instrument_key: "NSE_EQ|INE030A01027", base_price: 2385, volatility: 18e-4, avg_volume: 32e3 },
-  { symbol: "KOTAKBANK", name: "Kotak Mahindra Bank", sector: "Banking", instrument_key: "NSE_EQ|INE237A01028", base_price: 1794, volatility: 24e-4, avg_volume: 51e3 },
-  { symbol: "LT", name: "Larsen & Toubro Ltd", sector: "Infra", instrument_key: "NSE_EQ|INE018A01030", base_price: 3560, volatility: 23e-4, avg_volume: 27e3 },
-  { symbol: "SUNPHARMA", name: "Sun Pharmaceutical Ind.", sector: "Pharma", instrument_key: "NSE_EQ|INE044A01036", base_price: 1842, volatility: 22e-4, avg_volume: 34e3 },
-  { symbol: "WIPRO", name: "Wipro Ltd", sector: "IT", instrument_key: "NSE_EQ|INE075A01022", base_price: 542, volatility: 28e-4, avg_volume: 86e3 },
-  { symbol: "BAJFINANCE", name: "Bajaj Finance Ltd", sector: "NBFC", instrument_key: "NSE_EQ|INE296A01024", base_price: 6890, volatility: 31e-4, avg_volume: 22e3 },
-  { symbol: "MARUTI", name: "Maruti Suzuki India", sector: "Auto", instrument_key: "NSE_EQ|INE585B01010", base_price: 11420, volatility: 24e-4, avg_volume: 14e3 },
-  { symbol: "ASIANPAINT", name: "Asian Paints Ltd", sector: "Consumer", instrument_key: "NSE_EQ|INE021A01026", base_price: 2492, volatility: 21e-4, avg_volume: 29e3 }
-];
-var REPLAY_SCENARIOS = [
-  { id: "trending_bull", label: "Trending Bull Session", description: "Clean ORB breakout with rising institutional RVOL and steady VWAP support.", session_date: "Simulated \xB7 Bull Trend" },
-  { id: "breakout_rally", label: "High-Volatility Breakout", description: "Sharp mid-morning expansion favoring momentum RVOL breakouts and trailing stops.", session_date: "Simulated \xB7 High Volatility" },
-  { id: "trending_bear", label: "Trending Bear Session", description: "Consistent selling below VWAP ideal for testing intraday SHORT strategies.", session_date: "Simulated \xB7 Bear Trend" },
-  { id: "choppy_range", label: "Choppy Sideways Day", description: "Low-ADX mean-reverting range designed to verify regime filters & kill switches.", session_date: "Simulated \xB7 Choppy Range" }
-];
-var MAX_MARKET_DAYS = 60;
-var ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-function isValidDateString(value) {
-  if (typeof value !== "string" || !ISO_DATE_RE.test(value.trim())) return false;
-  const s = value.trim();
-  const d = /* @__PURE__ */ new Date(`${s}T00:00:00Z`);
-  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
-}
-function parseUtcDate(dateStr) {
-  return /* @__PURE__ */ new Date(`${dateStr}T00:00:00Z`);
-}
-function formatUtcDate(d) {
-  return d.toISOString().slice(0, 10);
-}
-function getIstTodayString() {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Kolkata",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit"
-  }).formatToParts(/* @__PURE__ */ new Date());
-  const y = parts.find((p) => p.type === "year")?.value ?? "2026";
-  const m = parts.find((p) => p.type === "month")?.value ?? "01";
-  const d = parts.find((p) => p.type === "day")?.value ?? "01";
-  return `${y}-${m}-${d}`;
-}
-function isMarketDay(d) {
-  const day = d.getUTCDay();
-  return day !== 0 && day !== 6;
-}
-function getLatestMarketDay(refDateStr) {
-  const baseStr = isValidDateString(refDateStr) ? refDateStr.trim() : getIstTodayString();
-  const d = parseUtcDate(baseStr);
-  while (!isMarketDay(d)) {
-    d.setUTCDate(d.getUTCDate() - 1);
-  }
-  return formatUtcDate(d);
-}
-function getLastMarketDays(count6, endDateStr) {
-  const clamped = Math.max(1, Math.min(MAX_MARKET_DAYS, Math.floor(Number.isFinite(count6) ? count6 : 1)));
-  const d = parseUtcDate(getLatestMarketDay(endDateStr));
-  const dates = [];
-  while (dates.length < clamped) {
-    if (isMarketDay(d)) {
-      dates.push(formatUtcDate(d));
-    }
-    d.setUTCDate(d.getUTCDate() - 1);
-  }
-  return dates.reverse();
-}
-function getMarketDaysInRange(startDateStr, endDateStr) {
-  const a = isValidDateString(startDateStr) ? startDateStr.trim() : getLatestMarketDay();
-  const b = isValidDateString(endDateStr) ? endDateStr.trim() : a;
-  let start = parseUtcDate(a);
-  let end = parseUtcDate(b);
-  if (start.getTime() > end.getTime()) {
-    [start, end] = [end, start];
-  }
-  const maxCalendarDays = MAX_MARKET_DAYS * 3;
-  const cursor = new Date(end.getTime());
-  const out = [];
-  let steps = 0;
-  while (cursor.getTime() >= start.getTime() && out.length < MAX_MARKET_DAYS && steps < maxCalendarDays) {
-    if (isMarketDay(cursor)) {
-      out.push(formatUtcDate(cursor));
-    }
-    cursor.setUTCDate(cursor.getUTCDate() - 1);
-    steps += 1;
-  }
-  if (out.length === 0) {
-    return [getLatestMarketDay(formatUtcDate(end))];
-  }
-  return out.reverse();
-}
-function formatMarketWindowLabel(dates) {
-  if (!dates.length) return getLatestMarketDay();
-  const first = dates[0];
-  const last = dates[dates.length - 1];
-  if (dates.length === 1) return `${last} (1 market day)`;
-  return `${first} \u2192 ${last} (${dates.length} market days)`;
-}
-function resolveMarketWindow(input) {
-  const hasStart = isValidDateString(input?.start_date);
-  const hasEnd = isValidDateString(input?.end_date);
-  const rawDays = input?.market_days !== void 0 && input?.market_days !== null && input?.market_days !== "" ? Number(input.market_days) : void 0;
-  const validDays = rawDays !== void 0 && Number.isFinite(rawDays) && rawDays >= 1 ? Math.floor(rawDays) : void 0;
-  let dates;
-  if (hasStart && hasEnd) {
-    dates = getMarketDaysInRange(input.start_date, input.end_date);
-  } else if (hasStart) {
-    const endCap = getLatestMarketDay();
-    dates = getMarketDaysInRange(input.start_date, endCap);
-    if (validDays && dates.length > validDays) {
-      dates = dates.slice(0, validDays);
-    }
-  } else if (hasEnd) {
-    dates = getLastMarketDays(validDays ?? input?.fallback_days ?? 1, input.end_date);
-  } else {
-    dates = getLastMarketDays(validDays ?? input?.fallback_days ?? 1, input?.fallback_end_date);
-  }
-  return {
-    start_date: dates[0],
-    end_date: dates[dates.length - 1],
-    market_days: dates.length,
-    dates,
-    label: formatMarketWindowLabel(dates)
-  };
-}
-function seededRandom(seed) {
-  let s = seed >>> 0;
-  return () => {
-    s = s * 1664525 + 1013904223 >>> 0;
-    return s / 4294967296;
-  };
-}
-function hashString(str) {
-  let h = 2166136261;
-  for (let i = 0; i < str.length; i++) {
-    h ^= str.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return h >>> 0;
-}
-function generateSessionCandles(inst, scenario = "trending_bull", marketDate, startPriceOverride, includeDateInTime = false) {
-  const tradeDate = isValidDateString(marketDate) ? marketDate.trim() : getLatestMarketDay();
-  const seedKey = `${inst.symbol}:${scenario}:${tradeDate}`;
-  const rand = seededRandom(hashString(seedKey));
-  const bars = 72;
-  const candles = [];
-  let price = startPriceOverride && Number.isFinite(startPriceOverride) && startPriceOverride > 5 ? startPriceOverride * (0.9965 + rand() * 7e-3) : inst.base_price * (0.985 + rand() * 0.03);
-  const tick = (v) => Math.round(v / 0.05) * 0.05;
-  const r22 = (v) => Math.round(v * 100) / 100;
-  const symbolBias = hashString(inst.symbol) % 7 / 10 - 0.15;
-  const dayFactor = 0.72 + hashString(`${tradeDate}:${inst.symbol}`) % 65 / 100;
-  const dayDriftNudge = (hashString(tradeDate) % 11 - 5) / 1e4 * 0.8;
-  for (let i = 0; i < bars; i++) {
-    const minutes = 9 * 60 + 15 + i * 5;
-    const hh = String(Math.floor(minutes / 60)).padStart(2, "0");
-    const mm = String(minutes % 60).padStart(2, "0");
-    const hhmm = `${hh}:${mm}`;
-    const time = includeDateInTime ? `${tradeDate} ${hhmm}` : hhmm;
-    let drift = 0;
-    let volMult = 1;
-    if (scenario === "trending_bull") {
-      drift = (i < 4 ? 4e-4 : i < 36 ? 55e-5 + symbolBias * 4e-4 : 25e-5) * dayFactor + dayDriftNudge;
-      volMult = i < 6 ? 1.8 : i >= 4 && i <= 18 ? 1.45 : i >= 54 ? 1.3 : 0.9;
-    } else if (scenario === "trending_bear") {
-      drift = (i < 4 ? -3e-4 : i < 40 ? -55e-5 - Math.abs(symbolBias) * 25e-5 : -2e-4) * dayFactor + dayDriftNudge;
-      volMult = i < 6 ? 1.9 : i >= 6 && i <= 20 ? 1.5 : 0.95;
-    } else if (scenario === "breakout_rally") {
-      drift = (i < 10 ? i % 2 === 0 ? 3e-4 : -25e-5 : i < 34 ? 95e-5 + symbolBias * 3e-4 : -1e-4) * dayFactor + dayDriftNudge;
-      volMult = i >= 10 && i <= 26 ? 2.1 : i < 6 ? 1.5 : 0.85;
-    } else {
-      drift = Math.sin(i * 0.45 + hashString(tradeDate) % 6) * 55e-5 * dayFactor + dayDriftNudge * 0.5;
-      volMult = 0.72 + rand() * 0.35;
-    }
-    const noise = (rand() - 0.49) * inst.volatility * (scenario === "breakout_rally" ? 1.3 : 1);
-    const open = tick(price);
-    const close = tick(Math.max(5, open * (1 + drift + noise)));
-    const wickUp = Math.abs((rand() * 0.7 + 0.15) * inst.volatility * open);
-    const wickDn = Math.abs((rand() * 0.7 + 0.15) * inst.volatility * open);
-    const high = tick(Math.max(open, close) + wickUp);
-    const low = tick(Math.max(1, Math.min(open, close) - wickDn));
-    const volume = Math.round(inst.avg_volume * volMult * (0.65 + rand() * 0.85));
-    candles.push({
-      time,
-      date: tradeDate,
-      open: r22(open),
-      high: r22(high),
-      low: r22(low),
-      close: r22(close),
-      volume
-    });
-    price = close;
-  }
-  return candles;
-}
-function generateMultiDayCandles(inst, scenario = "trending_bull", window) {
-  const resolved = window && window.dates.length ? window : resolveMarketWindow({ market_days: 1 });
-  const multiDay = resolved.dates.length > 1;
-  const all = [];
-  let prevClose;
-  for (const tradeDate of resolved.dates) {
-    const dayBars = generateSessionCandles(inst, scenario, tradeDate, prevClose, multiDay);
-    if (dayBars.length) {
-      prevClose = dayBars[dayBars.length - 1].close;
-      all.push(...dayBars);
-    }
-  }
-  return all;
-}
-function findInstrument(symbol) {
-  return NSE_UNIVERSE.find((i) => i.symbol.toUpperCase() === symbol.toUpperCase());
-}
-
-// server/upstoxService.ts
-var runtimeAccessToken = process.env.UPSTOX_ACCESS_TOKEN || "";
-var runtimeApiKey = process.env.UPSTOX_API_KEY || "";
-var runtimeApiSecret = process.env.UPSTOX_API_SECRET || "";
-var runtimeRedirectUri = process.env.UPSTOX_REDIRECT_URI || "";
+var runtimeAccessToken = "";
+var runtimeApiKey = "";
+var runtimeApiSecret = "";
+var runtimeRedirectUri = "";
 function maskToken(tok) {
   if (!tok || tok.length < 16) return tok ? "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022" : "";
   return `${tok.slice(0, 6)}\u2022\u2022\u2022\u2022${tok.slice(-4)}`;
@@ -2157,6 +2278,14 @@ async function getUpstoxStatus() {
   };
 }
 async function updateUpstoxRuntimeConfig(input) {
+  if (input.replace) {
+    runtimeAccessToken = typeof input.access_token === "string" ? input.access_token.trim() : "";
+    runtimeApiKey = typeof input.api_key === "string" ? input.api_key.trim() : "";
+    runtimeApiSecret = typeof input.api_secret === "string" ? input.api_secret.trim() : "";
+    runtimeRedirectUri = typeof input.redirect_uri === "string" ? input.redirect_uri.trim() : "";
+    await saveTokenMetadata(runtimeAccessToken ? "synced_from_db" : "not_configured");
+    return getUpstoxStatus();
+  }
   if (typeof input.access_token === "string" && input.access_token.trim()) {
     runtimeAccessToken = input.access_token.trim();
   }
@@ -2180,7 +2309,7 @@ async function createOAuthLoginUrl(customRedirectUri) {
   if (!redirectUri) {
     throw new Error("Redirect URI is required for Upstox OAuth login.");
   }
-  const state = crypto2.randomBytes(16).toString("hex");
+  const state = crypto.randomBytes(16).toString("hex");
   await ensureIntegrationRow2();
   await db.update(integrationState).set({ upstoxPendingOauthState: state, updatedAt: /* @__PURE__ */ new Date() }).where(eq3(integrationState.id, 1));
   const url = new URL("https://api.upstox.com/v2/login/authorization/dialog");
@@ -2355,8 +2484,151 @@ async function authorizeUpstoxWsFeedV3() {
     return { ok: false, reason: err.message };
   }
 }
+function hasActiveUpstoxToken() {
+  return Boolean(runtimeAccessToken && !decodeJwtMeta(runtimeAccessToken).expired);
+}
+var holidaySyncPromise = null;
+var HOLIDAY_TTL_MS = 6 * 60 * 60 * 1e3;
+var lastHolidayFetchMs = 0;
+async function syncUpstoxHolidays(force = false) {
+  if (!force && lastHolidayFetchMs > 0 && Date.now() - lastHolidayFetchMs < HOLIDAY_TTL_MS) {
+    return;
+  }
+  if (holidaySyncPromise && !force) {
+    return holidaySyncPromise;
+  }
+  holidaySyncPromise = (async () => {
+    try {
+      const headers = { accept: "application/json" };
+      if (runtimeAccessToken) {
+        headers["Authorization"] = `Bearer ${runtimeAccessToken}`;
+      }
+      const resp = await fetch("https://api.upstox.com/v2/market/holidays", {
+        headers,
+        signal: AbortSignal.timeout(6e3)
+      });
+      if (!resp.ok) return;
+      const json = await resp.json().catch(() => ({}));
+      if (!Array.isArray(json.data)) return;
+      const closed = [];
+      const specialOpen = [];
+      const descriptions = {};
+      for (const item of json.data) {
+        if (!isValidDateString(item.date)) continue;
+        const closedEx = Array.isArray(item.closed_exchanges) ? item.closed_exchanges : [];
+        const openEx = Array.isArray(item.open_exchanges) ? item.open_exchanges.map((o) => String(o?.exchange || "")).filter(Boolean) : [];
+        if (closedEx.includes("NSE") && !openEx.includes("NSE")) {
+          closed.push(item.date);
+          descriptions[item.date] = `${item.description || "Holiday"} (NSE Closed)`;
+        } else if (item.holiday_type === "SPECIAL_TIMING" || openEx.includes("NSE")) {
+          specialOpen.push(item.date);
+          descriptions[item.date] = `${item.description || "Special Session"} (NSE Open)`;
+        }
+      }
+      setUpstoxMarketCalendar(closed, specialOpen, descriptions);
+      lastHolidayFetchMs = Date.now();
+    } catch {
+    } finally {
+      holidaySyncPromise = null;
+    }
+  })();
+  return holidaySyncPromise;
+}
+var histCandleCache = /* @__PURE__ */ new Map();
+var HIST_CACHE_TTL_MS = 5 * 60 * 1e3;
+function addCalendarDays(dateStr, deltaDays) {
+  const d = /* @__PURE__ */ new Date(`${dateStr}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + deltaDays);
+  return d.toISOString().slice(0, 10);
+}
+async function fetchUpstoxTradingDates(input) {
+  await syncUpstoxHolidays();
+  const todayIst = getIstTodayString();
+  const hasStart = isValidDateString(input?.start_date);
+  const hasEnd = isValidDateString(input?.end_date);
+  const startStr = hasStart ? String(input.start_date).trim() : "";
+  const rawEndStr = hasEnd ? String(input.end_date).trim() : "";
+  if (startStr && startStr > todayIst) {
+    const err = new Error("From date cannot be in the future.");
+    err.status = 400;
+    throw err;
+  }
+  if (rawEndStr && rawEndStr > todayIst) {
+    const err = new Error("To date cannot be in the future.");
+    err.status = 400;
+    throw err;
+  }
+  const endCap = rawEndStr || todayIst;
+  if (startStr && endCap && startStr > endCap) {
+    const err = new Error("Invalid date range: From date must be on or before To date.");
+    err.status = 400;
+    throw err;
+  }
+  const rawDays = input?.market_days !== void 0 && input?.market_days !== null && input?.market_days !== "" ? Number(input.market_days) : void 0;
+  const requestedDays = rawDays !== void 0 && Number.isFinite(rawDays) && rawDays >= 1 ? Math.max(1, Math.min(60, Math.floor(rawDays))) : input?.fallback_days ? Math.max(1, Math.min(60, input.fallback_days)) : 1;
+  if (hasActiveUpstoxToken()) {
+    try {
+      const benchKey = NSE_UNIVERSE[0].instrument_key;
+      const lookbackFrom = startStr || addCalendarDays(endCap, -Math.max(20, requestedDays * 2 + 20));
+      const dayUrl = `https://api.upstox.com/v2/historical-candle/${encodeURIComponent(benchKey)}/day/${endCap}/${lookbackFrom}`;
+      const resp = await fetch(dayUrl, {
+        headers: { accept: "application/json", Authorization: `Bearer ${runtimeAccessToken}` },
+        signal: AbortSignal.timeout(7e3)
+      });
+      const dateSet = /* @__PURE__ */ new Set();
+      if (resp.ok) {
+        const json = await resp.json().catch(() => ({}));
+        for (const c of json.data?.candles || []) {
+          const d = typeof c?.[0] === "string" ? c[0].slice(0, 10) : "";
+          if (isValidDateString(d)) dateSet.add(d);
+        }
+      }
+      if (endCap >= todayIst) {
+        const intra = await fetchUpstoxIntradayCandles(benchKey);
+        if (intra && intra.length > 0 && isValidDateString(intra[0].date)) {
+          dateSet.add(intra[0].date);
+        }
+      }
+      if (dateSet.size > 0) {
+        let sorted = Array.from(dateSet).sort();
+        if (startStr) {
+          sorted = sorted.filter((d) => d >= startStr && d <= endCap);
+          if (!hasEnd && rawDays && sorted.length > requestedDays) {
+            sorted = sorted.slice(0, requestedDays);
+          }
+        } else {
+          sorted = sorted.filter((d) => d <= endCap).slice(-requestedDays);
+        }
+        if (sorted.length > 0) {
+          return {
+            window: resolveMarketWindow({
+              ...input,
+              resolved_dates: sorted
+            }),
+            calendar_source: "upstox_historical"
+          };
+        }
+        if (startStr && hasEnd) {
+          const err = new Error(`No NSE trading days returned by Upstox between ${startStr} and ${endCap}.`);
+          err.status = 400;
+          throw err;
+        }
+      }
+    } catch (err) {
+      if (err && typeof err === "object" && "status" in err && err.status === 400) {
+        throw err;
+      }
+    }
+  }
+  const window = resolveMarketWindow(input);
+  const calInfo = getUpstoxCalendarInfo();
+  return {
+    window,
+    calendar_source: calInfo.synced ? "upstox_holidays" : "weekday_fallback"
+  };
+}
 async function fetchUpstoxIntradayCandles(instrumentKey) {
-  if (!runtimeAccessToken || decodeJwtMeta(runtimeAccessToken).expired) return null;
+  if (!hasActiveUpstoxToken()) return null;
   const url = `https://api.upstox.com/v2/historical-candle/intraday/${encodeURIComponent(instrumentKey)}/1minute`;
   try {
     const resp = await fetch(url, {
@@ -2366,15 +2638,18 @@ async function fetchUpstoxIntradayCandles(instrumentKey) {
     if (!resp.ok) return null;
     const json = await resp.json();
     const raw = json.data?.candles;
-    if (!Array.isArray(raw) || raw.length < 10) return null;
+    if (!Array.isArray(raw) || raw.length < 5) return null;
     const chron = [...raw].reverse();
     const out = [];
     for (let i = 0; i < chron.length; i += 5) {
       const slice = chron.slice(i, i + 5);
       if (!slice.length) continue;
-      const t = slice[0][0].includes("T") ? slice[0][0].split("T")[1].slice(0, 5) : slice[0][0].slice(0, 5);
+      const rawTs = String(slice[0][0] || "");
+      const d = rawTs.slice(0, 10);
+      const t = rawTs.includes("T") ? rawTs.split("T")[1].slice(0, 5) : rawTs.slice(11, 16) || rawTs.slice(0, 5);
       out.push({
         time: t,
+        date: isValidDateString(d) ? d : getIstTodayString(),
         open: slice[0][1],
         high: Math.max(...slice.map((c) => c[2])),
         low: Math.min(...slice.map((c) => c[3])),
@@ -2382,573 +2657,154 @@ async function fetchUpstoxIntradayCandles(instrumentKey) {
         volume: slice.reduce((acc, c) => acc + c[5], 0)
       });
     }
-    return out.length >= 6 ? out : null;
+    return out.length >= 2 ? out : null;
   } catch {
     return null;
   }
 }
-
-// server/auth.ts
-var authAttempts = /* @__PURE__ */ new Map();
-var AUTH_WINDOW_MS = 6e4;
-var AUTH_MAX_ATTEMPTS = 15;
-function checkAuthRateLimit(ip) {
-  const key = ip || "unknown";
-  const now = Date.now();
-  const prev = (authAttempts.get(key) || []).filter((t) => now - t < AUTH_WINDOW_MS);
-  if (prev.length >= AUTH_MAX_ATTEMPTS) {
-    authAttempts.set(key, prev);
-    return false;
-  }
-  prev.push(now);
-  authAttempts.set(key, prev);
-  if (authAttempts.size > 500) {
-    for (const [k, times] of authAttempts.entries()) {
-      if (times.every((t) => now - t >= AUTH_WINDOW_MS)) authAttempts.delete(k);
-    }
-  }
-  return true;
-}
-function deriveUsername(row) {
-  if (row.username && row.username.trim()) return row.username.trim().toLowerCase();
-  if (row.email && row.email.includes("@")) return row.email.split("@")[0].toLowerCase();
-  return row.uid.slice(0, 16).toLowerCase();
-}
-async function ensureUserIntegrationRow(userId) {
-  await db.insert(userIntegrations).values({ userId, updatedAt: /* @__PURE__ */ new Date() }).onConflictDoNothing({ target: userIntegrations.userId });
-}
-function getOwnerEnvConfig() {
-  const username = (process.env.OWNER_USERNAME || "ayush").trim().toLowerCase();
-  const email = (process.env.OWNER_EMAIL || "ayushninawe2004@gmail.com").trim().toLowerCase();
-  const displayName = (process.env.OWNER_DISPLAY_NAME || "Ayush").trim() || username;
-  const password = (process.env.OWNER_PASSWORD || "").trim();
-  return {
-    username,
-    email,
-    displayName,
-    password,
-    envManaged: password.length > 0
-  };
-}
-async function getAuthStatus() {
-  const envCfg = getOwnerEnvConfig();
-  const [row] = await db.select({ cnt: count2() }).from(users);
-  const userCount = Number(row?.cnt ?? 0);
-  const hasOwner = envCfg.envManaged || userCount > 0;
-  return {
-    has_users: hasOwner,
-    user_count: envCfg.envManaged ? 1 : userCount,
-    single_user_mode: true,
-    owner_env_managed: envCfg.envManaged,
-    paper_trading_only: true,
-    encryption_persistent: isEncryptionKeyPersistent(),
-    owner_env_available: Boolean(
-      (process.env.UPSTOX_ACCESS_TOKEN || "").trim() || (process.env.TELEGRAM_BOT_TOKEN || "").trim() || (process.env.MSSQL_CONNECTION_STRING || "").trim()
-    )
-  };
-}
-async function getUserIntegrationsMasked(userId, role, replayUnlocked) {
-  await ensureUserIntegrationRow(userId);
-  const [row] = await db.select().from(userIntegrations).where(eq4(userIntegrations.userId, userId));
-  const isOwner = role === "owner";
-  const envUpstoxTok = isOwner ? (process.env.UPSTOX_ACCESS_TOKEN || "").trim() : "";
-  const envUpstoxKey = isOwner ? (process.env.UPSTOX_API_KEY || "").trim() : "";
-  const envUpstoxSecret = isOwner ? (process.env.UPSTOX_API_SECRET || "").trim() : "";
-  const envTgBot = isOwner ? (process.env.TELEGRAM_BOT_TOKEN || "").trim() : "";
-  const envTgChat = isOwner ? (process.env.TELEGRAM_CHAT_ID || "").trim() : "";
-  const envMssql = isOwner ? (process.env.MSSQL_CONNECTION_STRING || "").trim() : "";
-  const dbUpstoxTok = decryptSecret(row?.upstoxAccessTokenEnc || "");
-  const dbTgBot = decryptSecret(row?.telegramBotTokenEnc || "");
-  const dbTgChat = decryptSecret(row?.telegramChatIdEnc || "");
-  const hasDbUpstox = Boolean(row?.upstoxAccessTokenEnc || row?.upstoxApiKeyEnc);
-  const activeUpstoxTok = dbUpstoxTok || envUpstoxTok;
-  const meta = activeUpstoxTok ? decodeJwtMeta(activeUpstoxTok) : { userId: "", expIso: "", expired: true, remainingMinutes: 0 };
-  const hasUpstoxToken = Boolean(row?.upstoxAccessTokenEnc || envUpstoxTok);
-  const hasUpstoxApiKey = Boolean(row?.upstoxApiKeyEnc || envUpstoxKey);
-  const hasUpstoxApiSecret = Boolean(row?.upstoxApiSecretEnc || envUpstoxSecret);
-  const hasUpstox = hasDbUpstox || Boolean(envUpstoxTok || envUpstoxKey);
-  const upstoxSource = hasDbUpstox ? "db" : envUpstoxTok || envUpstoxKey ? "owner_env" : "none";
-  const hasDbTg = Boolean(row?.telegramBotTokenEnc && row?.telegramChatIdEnc);
-  const hasEnvTg = Boolean(envTgBot && envTgChat);
-  const hasTelegram = hasDbTg || hasEnvTg;
-  const telegramSource = hasDbTg ? "db" : hasEnvTg ? "owner_env" : "none";
-  const hasDbMssql = Boolean(row?.mssqlConnEnc);
-  const hasMssql = hasDbMssql || Boolean(envMssql);
-  const mssqlSource = hasDbMssql ? "db" : envMssql ? "owner_env" : "none";
-  const usesOwnerEnv = upstoxSource === "owner_env" || telegramSource === "owner_env" || mssqlSource === "owner_env";
-  return {
-    has_upstox: hasUpstox,
-    has_upstox_token: hasUpstoxToken,
-    has_upstox_api_key: hasUpstoxApiKey,
-    has_upstox_api_secret: hasUpstoxApiSecret,
-    upstox_token_masked: dbUpstoxTok ? maskSecret(dbUpstoxTok, 6, 4) : row?.upstoxTokenMasked || (envUpstoxTok ? maskSecret(envUpstoxTok, 6, 4) : ""),
-    upstox_token_exp: meta.expIso || row?.upstoxTokenExp || "",
-    upstox_token_expired: !activeUpstoxTok || meta.expired,
-    upstox_user_id: meta.userId || row?.upstoxUserId || "",
-    upstox_redirect_uri: row?.upstoxRedirectUri || (isOwner ? (process.env.UPSTOX_REDIRECT_URI || "").trim() : ""),
-    upstox_source: upstoxSource,
-    has_telegram: hasTelegram,
-    telegram_bot_token_masked: dbTgBot ? maskSecret(dbTgBot, 6, 4) : row?.telegramBotTokenMasked || (envTgBot ? maskSecret(envTgBot, 6, 4) : ""),
-    telegram_chat_id_masked: dbTgChat ? `\u2022\u2022\u2022\u2022${dbTgChat.slice(-4)}` : row?.telegramChatIdMasked || (envTgChat ? `\u2022\u2022\u2022\u2022${envTgChat.slice(-4)}` : ""),
-    telegram_source: telegramSource,
-    has_mssql: hasMssql,
-    mssql_source: mssqlSource,
-    uses_owner_env: usesOwnerEnv,
-    encryption_persistent: isEncryptionKeyPersistent(),
-    integration_ready: hasUpstox || replayUnlocked,
-    updated_at: row?.updatedAt instanceof Date ? row.updatedAt.toISOString() : ""
-  };
-}
-async function toPublicUser(row) {
-  const role = row.role === "owner" ? "owner" : "user";
-  const replayUnlocked = Boolean(row.replayUnlocked);
-  const integ = await getUserIntegrationsMasked(row.id, role, replayUnlocked);
-  const uname = deriveUsername(row);
-  return {
-    id: Number(row.id),
-    username: uname,
-    display_name: row.displayName || uname,
-    email: row.email || "",
-    role,
-    replay_unlocked: replayUnlocked,
-    created_at: row.createdAt instanceof Date ? row.createdAt.toISOString() : String(row.createdAt),
-    integration_ready: integ.integration_ready,
-    has_upstox: integ.has_upstox,
-    has_telegram: integ.has_telegram,
-    has_mssql: integ.has_mssql,
-    uses_owner_env: integ.uses_owner_env
-  };
-}
-async function syncOwnerRuntimeFromDbOrEnv() {
-  const [owner] = await db.select({ id: users.id }).from(users).where(eq4(users.role, "owner")).orderBy(asc2(users.id)).limit(1);
-  const [row] = owner ? await db.select().from(userIntegrations).where(eq4(userIntegrations.userId, owner.id)) : [];
-  const upstoxTok = decryptSecret(row?.upstoxAccessTokenEnc || "") || (process.env.UPSTOX_ACCESS_TOKEN || "").trim();
-  const upstoxKey = decryptSecret(row?.upstoxApiKeyEnc || "") || (process.env.UPSTOX_API_KEY || "").trim();
-  const upstoxSecret = decryptSecret(row?.upstoxApiSecretEnc || "") || (process.env.UPSTOX_API_SECRET || "").trim();
-  const redirectUri = row?.upstoxRedirectUri || (process.env.UPSTOX_REDIRECT_URI || "").trim();
-  if (upstoxTok || upstoxKey || upstoxSecret || redirectUri) {
-    await updateUpstoxRuntimeConfig({
-      access_token: upstoxTok || void 0,
-      api_key: upstoxKey || void 0,
-      api_secret: upstoxSecret || void 0,
-      redirect_uri: redirectUri || void 0
+async function fetchUpstoxChunk5m(instrumentKey, fromDate, toDate) {
+  const v3Url = `https://api.upstox.com/v3/historical-candle/${encodeURIComponent(instrumentKey)}/minutes/5/${toDate}/${fromDate}`;
+  try {
+    const resp = await fetch(v3Url, {
+      headers: { accept: "application/json", Authorization: `Bearer ${runtimeAccessToken}` },
+      signal: AbortSignal.timeout(9e3)
     });
-  }
-  const tgBot = decryptSecret(row?.telegramBotTokenEnc || "") || (process.env.TELEGRAM_BOT_TOKEN || "").trim();
-  const tgChat = decryptSecret(row?.telegramChatIdEnc || "") || (process.env.TELEGRAM_CHAT_ID || "").trim();
-  if (tgBot || tgChat) {
-    await updateTelegramConfig(tgBot || void 0, tgChat || void 0);
-  }
-}
-async function ensureSingleOwnerRow(username, displayName, email, password) {
-  const [existing] = await db.select().from(users).where(eq4(users.role, "owner")).orderBy(asc2(users.id)).limit(1);
-  const now = /* @__PURE__ */ new Date();
-  const { hash, salt } = hashPassword(password);
-  if (existing) {
-    const [updated] = await db.update(users).set({
-      username,
-      displayName,
-      email,
-      passwordHash: hash,
-      passwordSalt: salt,
-      role: "owner",
-      updatedAt: now
-    }).where(eq4(users.id, existing.id)).returning();
-    await ensureUserIntegrationRow(updated.id);
-    await ensureUserWorkspaceDefaults(updated.id);
-    return updated;
-  }
-  const [inserted] = await db.insert(users).values({
-    uid: `owner:${username}`,
-    username,
-    displayName,
-    email,
-    passwordHash: hash,
-    passwordSalt: salt,
-    role: "owner",
-    replayUnlocked: false,
-    createdAt: now,
-    updatedAt: now
-  }).returning();
-  await ensureUserIntegrationRow(inserted.id);
-  await ensureUserWorkspaceDefaults(inserted.id);
-  clearOwnerIdCache();
-  return inserted;
-}
-async function registerUser(input) {
-  const envCfg = getOwnerEnvConfig();
-  if (envCfg.envManaged) {
-    const err = new Error("Single-user owner credentials are managed by server environment. Registration is disabled.");
-    err.status = 403;
-    throw err;
-  }
-  const [cntRow] = await db.select({ cnt: count2() }).from(users);
-  if (Number(cntRow?.cnt ?? 0) > 0) {
-    const err = new Error("Single-user mode: the owner account is already set up. Please sign in.");
-    err.status = 403;
-    throw err;
-  }
-  const rawIdentifier = String(input.username || "").trim().toLowerCase();
-  const password = String(input.password || "");
-  const inputEmail = String(input.email || "").trim().toLowerCase().slice(0, 120);
-  let username = rawIdentifier;
-  let email = inputEmail;
-  if (rawIdentifier.includes("@")) {
-    if (!email) email = rawIdentifier.slice(0, 120);
-    const localPart = rawIdentifier.split("@")[0] || "owner";
-    username = localPart.replace(/[^a-z0-9._-]/g, "").slice(0, 32);
-    if (username.length < 3) username = `${username}_owner`.slice(0, 32);
-  }
-  const displayName = String(input.display_name || "").trim().slice(0, 60) || username;
-  if (!/^[a-z0-9._-]{3,32}$/.test(username)) {
-    throw new Error("Username must be 3\u201332 characters using letters, numbers, dot, underscore, or hyphen.");
-  }
-  if (password.length < 8 || password.length > 128) {
-    throw new Error("Password must be between 8 and 128 characters.");
-  }
-  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    throw new Error("Please enter a valid email address or leave it blank.");
-  }
-  const inserted = await ensureSingleOwnerRow(username, displayName, email, password);
-  await syncOwnerRuntimeFromDbOrEnv();
-  const user = await toPublicUser(inserted);
-  const token = signJwt({ sub: user.id, username: user.username, role: "owner" });
-  return {
-    token,
-    user,
-    integrations: await getUserIntegrationsMasked(user.id, "owner", user.replay_unlocked)
-  };
-}
-async function loginUser(input) {
-  const identifier = String(input.username || "").trim().toLowerCase();
-  const password = String(input.password || "");
-  if (!identifier || !password) {
-    throw new Error("Username and password are required.");
-  }
-  const envCfg = getOwnerEnvConfig();
-  if (envCfg.envManaged) {
-    const idMatches = identifier === envCfg.username || Boolean(envCfg.email) && identifier === envCfg.email;
-    const pwMatches = safeEqualSecret(password, envCfg.password);
-    if (!idMatches || !pwMatches) {
-      throw new Error("Invalid username or password.");
-    }
-    const ownerRow = await ensureSingleOwnerRow(envCfg.username, envCfg.displayName, envCfg.email, envCfg.password);
-    await syncOwnerRuntimeFromDbOrEnv();
-    const user2 = await toPublicUser(ownerRow);
-    const token2 = signJwt({ sub: user2.id, username: user2.username, role: "owner" });
-    return {
-      token: token2,
-      user: user2,
-      integrations: await getUserIntegrationsMasked(user2.id, "owner", user2.replay_unlocked)
-    };
-  }
-  const [row] = await db.select().from(users).where(or(eq4(users.username, identifier), eq4(users.email, identifier))).limit(1);
-  if (!row || row.role !== "owner" || !row.passwordHash || !row.passwordSalt || !verifyPassword(password, row.passwordHash, row.passwordSalt)) {
-    throw new Error("Invalid username or password.");
-  }
-  await syncOwnerRuntimeFromDbOrEnv();
-  const user = await toPublicUser(row);
-  const token = signJwt({ sub: user.id, username: user.username, role: "owner" });
-  return {
-    token,
-    user,
-    integrations: await getUserIntegrationsMasked(user.id, "owner", user.replay_unlocked)
-  };
-}
-async function revokeJwt(jti, exp) {
-  const nowSec = Math.floor(Date.now() / 1e3);
-  await db.delete(revokedJtis).where(lte(revokedJtis.expiresAt, nowSec));
-  await db.insert(revokedJtis).values({ jti, expiresAt: exp }).onConflictDoNothing({ target: revokedJtis.jti });
-}
-function requireJwt(req, res, next) {
-  const header = req.headers.authorization || "";
-  const match = /^Bearer\s+(.+)$/i.exec(header);
-  if (!match) {
-    res.status(401).json({ error: "Authentication required. Please sign in." });
-    return;
-  }
-  const claims = verifyJwt(match[1].trim());
-  if (!claims) {
-    res.status(401).json({ error: "Session expired or invalid. Please sign in again." });
-    return;
-  }
-  void (async () => {
-    try {
-      const [revoked] = await db.select({ jti: revokedJtis.jti }).from(revokedJtis).where(eq4(revokedJtis.jti, claims.jti)).limit(1);
-      if (revoked) {
-        res.status(401).json({ error: "Session has been signed out. Please sign in again." });
-        return;
+    if (resp.ok) {
+      const json = await resp.json();
+      const raw = json.data?.candles;
+      if (Array.isArray(raw) && raw.length > 0) {
+        return [...raw].reverse().map((c) => {
+          const iso = String(c[0] || "");
+          const date = iso.slice(0, 10);
+          const hhmm = iso.includes("T") ? iso.split("T")[1].slice(0, 5) : "09:15";
+          return {
+            date,
+            hhmm,
+            iso,
+            open: Number(c[1]),
+            high: Number(c[2]),
+            low: Number(c[3]),
+            close: Number(c[4]),
+            volume: Number(c[5] || 0)
+          };
+        }).filter((c) => isValidDateString(c.date) && c.date >= fromDate && c.date <= toDate);
       }
-      const [row] = await db.select().from(users).where(eq4(users.id, claims.sub)).limit(1);
-      if (!row || row.role !== "owner") {
-        res.status(401).json({ error: "Account no longer exists." });
-        return;
-      }
-      req.authUser = {
-        ...await toPublicUser(row),
-        jti: claims.jti,
-        exp: claims.exp
-      };
-      next();
-    } catch (err) {
-      console.error("Auth verification error:", err);
-      res.status(500).json({ error: "Database verification failed. Please try again." });
     }
-  })();
-}
-function requireOwner(req, res, next) {
-  if (!req.authUser || req.authUser.role !== "owner") {
-    res.status(403).json({ error: "Owner permission required." });
-    return;
+  } catch {
   }
-  next();
-}
-async function unlockReplayForUser(userId) {
-  const [row] = await db.update(users).set({ replayUnlocked: true, updatedAt: /* @__PURE__ */ new Date() }).where(eq4(users.id, userId)).returning();
-  return toPublicUser(row);
-}
-async function saveUserIntegrations(userId, role, replayUnlocked, input) {
-  await ensureUserIntegrationRow(userId);
-  const [cur] = await db.select().from(userIntegrations).where(eq4(userIntegrations.userId, userId));
-  const upstoxTok = typeof input.upstox_access_token === "string" && input.upstox_access_token.trim() ? input.upstox_access_token.trim() : "";
-  const upstoxKey = typeof input.upstox_api_key === "string" && input.upstox_api_key.trim() ? input.upstox_api_key.trim() : "";
-  const upstoxSecret = typeof input.upstox_api_secret === "string" && input.upstox_api_secret.trim() ? input.upstox_api_secret.trim() : "";
-  const redirectUri = typeof input.upstox_redirect_uri === "string" ? input.upstox_redirect_uri.trim().slice(0, 300) : cur.upstoxRedirectUri;
-  const tgBot = typeof input.telegram_bot_token === "string" && input.telegram_bot_token.trim() ? input.telegram_bot_token.trim() : "";
-  const tgChat = typeof input.telegram_chat_id === "string" && input.telegram_chat_id.trim() ? input.telegram_chat_id.trim() : "";
-  const mssqlConn = typeof input.mssql_connection_string === "string" && input.mssql_connection_string.trim() ? input.mssql_connection_string.trim() : "";
-  const tokMeta = upstoxTok ? decodeJwtMeta(upstoxTok) : null;
-  await db.update(userIntegrations).set({
-    upstoxAccessTokenEnc: upstoxTok ? encryptSecret(upstoxTok) : cur.upstoxAccessTokenEnc,
-    upstoxApiKeyEnc: upstoxKey ? encryptSecret(upstoxKey) : cur.upstoxApiKeyEnc,
-    upstoxApiSecretEnc: upstoxSecret ? encryptSecret(upstoxSecret) : cur.upstoxApiSecretEnc,
-    upstoxRedirectUri: redirectUri,
-    upstoxTokenMasked: upstoxTok ? maskSecret(upstoxTok, 6, 4) : cur.upstoxTokenMasked,
-    upstoxTokenExp: tokMeta ? tokMeta.expIso : cur.upstoxTokenExp,
-    upstoxUserId: tokMeta ? tokMeta.userId : cur.upstoxUserId,
-    upstoxLastStatus: upstoxTok || upstoxKey ? "saved_encrypted" : cur.upstoxLastStatus,
-    telegramBotTokenEnc: tgBot ? encryptSecret(tgBot) : cur.telegramBotTokenEnc,
-    telegramChatIdEnc: tgChat ? encryptSecret(tgChat) : cur.telegramChatIdEnc,
-    telegramBotTokenMasked: tgBot ? maskSecret(tgBot, 6, 4) : cur.telegramBotTokenMasked,
-    telegramChatIdMasked: tgChat ? `\u2022\u2022\u2022\u2022${tgChat.slice(-4)}` : cur.telegramChatIdMasked,
-    mssqlConnEnc: mssqlConn ? encryptSecret(mssqlConn) : cur.mssqlConnEnc,
-    updatedAt: /* @__PURE__ */ new Date()
-  }).where(eq4(userIntegrations.userId, userId));
-  if (role === "owner") {
-    if (upstoxTok || upstoxKey || upstoxSecret || typeof input.upstox_redirect_uri === "string") {
-      await updateUpstoxRuntimeConfig({
-        access_token: upstoxTok || void 0,
-        api_key: upstoxKey || void 0,
-        api_secret: upstoxSecret || void 0,
-        redirect_uri: redirectUri || void 0
+  const v2Url = `https://api.upstox.com/v2/historical-candle/${encodeURIComponent(instrumentKey)}/1minute/${toDate}/${fromDate}`;
+  try {
+    const resp = await fetch(v2Url, {
+      headers: { accept: "application/json", Authorization: `Bearer ${runtimeAccessToken}` },
+      signal: AbortSignal.timeout(9e3)
+    });
+    if (!resp.ok) return [];
+    const json = await resp.json();
+    const raw = json.data?.candles;
+    if (!Array.isArray(raw) || raw.length === 0) return [];
+    const chron = [...raw].reverse();
+    const buckets = /* @__PURE__ */ new Map();
+    for (const bar of chron) {
+      const iso = String(bar[0] || "");
+      const d = iso.slice(0, 10);
+      if (!isValidDateString(d) || d < fromDate || d > toDate) continue;
+      const hm = iso.includes("T") ? iso.split("T")[1].slice(0, 5) : "09:15";
+      const [hh, mm] = hm.split(":").map(Number);
+      if (!Number.isFinite(hh) || !Number.isFinite(mm)) continue;
+      const bucketMin = Math.floor(mm / 5) * 5;
+      const key = `${d}T${String(hh).padStart(2, "0")}:${String(bucketMin).padStart(2, "0")}`;
+      const list = buckets.get(key) || [];
+      list.push(bar);
+      buckets.set(key, list);
+    }
+    const out = [];
+    for (const [key, slice] of Array.from(buckets.entries()).sort((a, b) => a[0].localeCompare(b[0]))) {
+      const [d, hm] = key.split("T");
+      out.push({
+        date: d,
+        hhmm: hm,
+        iso: key,
+        open: Number(slice[0][1]),
+        high: Math.max(...slice.map((c) => Number(c[2]))),
+        low: Math.min(...slice.map((c) => Number(c[3]))),
+        close: Number(slice[slice.length - 1][4]),
+        volume: slice.reduce((acc, c) => acc + Number(c[5] || 0), 0)
       });
     }
-    if (tgBot || tgChat) {
-      await updateTelegramConfig(tgBot || void 0, tgChat || void 0);
+    return out;
+  } catch {
+    return [];
+  }
+}
+async function fetchUpstoxHistorical5mCandles(instrumentKey, fromDate, toDate) {
+  if (!hasActiveUpstoxToken()) return null;
+  if (!isValidDateString(fromDate) || !isValidDateString(toDate) || fromDate > toDate) return null;
+  const cacheKey = `${instrumentKey}:${fromDate}:${toDate}`;
+  const cached = histCandleCache.get(cacheKey);
+  if (cached && Date.now() - cached.ts < HIST_CACHE_TTL_MS) {
+    return cached.candles;
+  }
+  const chunks = [];
+  let cursor = fromDate;
+  while (cursor <= toDate && chunks.length < 6) {
+    const candidateEnd = addCalendarDays(cursor, 24);
+    const chunkEnd = candidateEnd < toDate ? candidateEnd : toDate;
+    chunks.push({ from: cursor, to: chunkEnd });
+    cursor = addCalendarDays(chunkEnd, 1);
+  }
+  const combined = [];
+  const seenKey = /* @__PURE__ */ new Set();
+  for (const ch of chunks) {
+    const rows = await fetchUpstoxChunk5m(instrumentKey, ch.from, ch.to);
+    for (const r of rows) {
+      const k = `${r.date} ${r.hhmm}`;
+      if (seenKey.has(k)) continue;
+      seenKey.add(k);
+      combined.push(r);
     }
   }
-  return getUserIntegrationsMasked(userId, role, replayUnlocked);
-}
-async function clearUserIntegration(userId, role, replayUnlocked, kind) {
-  await ensureUserIntegrationRow(userId);
-  const now = /* @__PURE__ */ new Date();
-  if (kind === "upstox") {
-    await db.update(userIntegrations).set({
-      upstoxAccessTokenEnc: "",
-      upstoxApiKeyEnc: "",
-      upstoxApiSecretEnc: "",
-      upstoxRedirectUri: "",
-      upstoxTokenMasked: "",
-      upstoxTokenExp: "",
-      upstoxUserId: "",
-      upstoxLastStatus: "not_configured",
-      updatedAt: now
-    }).where(eq4(userIntegrations.userId, userId));
-  } else if (kind === "telegram") {
-    await db.update(userIntegrations).set({
-      telegramBotTokenEnc: "",
-      telegramChatIdEnc: "",
-      telegramBotTokenMasked: "",
-      telegramChatIdMasked: "",
-      updatedAt: now
-    }).where(eq4(userIntegrations.userId, userId));
-  } else if (kind === "mssql") {
-    await db.update(userIntegrations).set({ mssqlConnEnc: "", updatedAt: now }).where(eq4(userIntegrations.userId, userId));
-  }
-  if (role === "owner") {
-    await syncOwnerRuntimeFromDbOrEnv();
-  }
-  return getUserIntegrationsMasked(userId, role, replayUnlocked);
-}
-async function listUsersForOwner() {
-  const rows = await db.select().from(users).orderBy(asc2(users.id));
-  return Promise.all(rows.map((r) => toPublicUser(r)));
-}
-
-// server/paperEngine.ts
-import { and, asc as asc3, count as count3, eq as eq5 } from "drizzle-orm";
-
-// server/fees.ts
-var r2 = (n) => Math.round(n * 100) / 100;
-function computeNseIntradayCharges(entryPrice, exitPrice, qty, direction = "BUY", slippageBps = 5) {
-  if (qty <= 0 || entryPrice <= 0 || exitPrice <= 0) {
-    return {
-      buy_turnover: 0,
-      sell_turnover: 0,
-      total_turnover: 0,
-      brokerage: 0,
-      stt: 0,
-      exchange_txn: 0,
-      sebi: 0,
-      stamp_duty: 0,
-      gst: 0,
-      regulatory_charges: 0,
-      slippage: 0,
-      total_charges: 0,
-      gross_pnl: 0,
-      net_pnl: 0,
-      breakeven_points: 0
-    };
-  }
-  const isBuy = direction === "BUY";
-  const buyPrice = isBuy ? entryPrice : exitPrice;
-  const sellPrice = isBuy ? exitPrice : entryPrice;
-  const buyTurnover = buyPrice * qty;
-  const sellTurnover = sellPrice * qty;
-  const totalTurnover = buyTurnover + sellTurnover;
-  const brokerage = Math.min(20, buyTurnover * 3e-4) + Math.min(20, sellTurnover * 3e-4);
-  const stt = sellTurnover * 25e-5;
-  const exchangeTxn = totalTurnover * 297e-7;
-  const sebi = totalTurnover * 1e-6;
-  const stampDuty = buyTurnover * 3e-5;
-  const gst = 0.18 * (brokerage + exchangeTxn + sebi);
-  const regulatoryCharges = brokerage + stt + exchangeTxn + sebi + stampDuty + gst;
-  const slippage = totalTurnover * (slippageBps / 1e4);
-  const totalCharges = regulatoryCharges + slippage;
-  const grossPnl = isBuy ? (exitPrice - entryPrice) * qty : (entryPrice - exitPrice) * qty;
-  const netPnl = grossPnl - totalCharges;
-  return {
-    buy_turnover: r2(buyTurnover),
-    sell_turnover: r2(sellTurnover),
-    total_turnover: r2(totalTurnover),
-    brokerage: r2(brokerage),
-    stt: r2(stt),
-    exchange_txn: r2(exchangeTxn),
-    sebi: r2(sebi),
-    stamp_duty: r2(stampDuty),
-    gst: r2(gst),
-    regulatory_charges: r2(regulatoryCharges),
-    slippage: r2(slippage),
-    total_charges: r2(totalCharges),
-    gross_pnl: r2(grossPnl),
-    net_pnl: r2(netPnl),
-    breakeven_points: r2(totalCharges / qty)
-  };
-}
-function solveTargetForNetProfit(entryPrice, qty, targetNetProfit, direction = "BUY", slippageBps = 5) {
-  if (qty <= 0 || entryPrice <= 0) {
-    return {
-      target_price: entryPrice,
-      move_points: 0,
-      move_pct: 0,
-      gross_needed: 0,
-      charges: computeNseIntradayCharges(0, 0, 0, direction, slippageBps)
-    };
-  }
-  const isBuy = direction === "BUY";
-  const sign = isBuy ? 1 : -1;
-  let exitPrice = entryPrice + sign * ((targetNetProfit + 15) / qty);
-  for (let i = 0; i < 18; i++) {
-    if (exitPrice <= 0.05) {
-      exitPrice = 0.05;
-      break;
-    }
-    const res = computeNseIntradayCharges(entryPrice, exitPrice, qty, direction, slippageBps);
-    const diff = targetNetProfit - res.net_pnl;
-    if (Math.abs(diff) < 0.02) break;
-    exitPrice += sign * (diff / qty);
-  }
-  const tick = 0.05;
-  exitPrice = isBuy ? Math.ceil(exitPrice / tick) * tick : Math.max(tick, Math.floor(exitPrice / tick) * tick);
-  const charges = computeNseIntradayCharges(entryPrice, exitPrice, qty, direction, slippageBps);
-  return {
-    target_price: r2(exitPrice),
-    move_points: r2(Math.abs(exitPrice - entryPrice)),
-    move_pct: Math.round(Math.abs(exitPrice - entryPrice) / entryPrice * 1e5) / 1e3,
-    gross_needed: charges.gross_pnl,
-    charges
-  };
-}
-
-// server/pythonRunner.ts
-import { execFile } from "child_process";
-import path from "path";
-var ALLOWED_SCRIPTS = /* @__PURE__ */ new Set([
-  "goal_planner.py",
-  "intraday_scanner.py",
-  "backtest_engine.py",
-  "optimizer_montecarlo.py",
-  "strategy_arena.py",
-  "portfolio_analytics.py",
-  "custom_runner.py"
-]);
-var PYTHON_DIR = path.resolve(process.cwd(), "python");
-var PYTHON_BIN = process.platform === "win32" ? "python" : "python3";
-var SENSITIVE_ENV_PREFIXES = ["SQL_", "UPSTOX_", "TELEGRAM_", "FIREBASE_"];
-var SENSITIVE_ENV_KEYS = /* @__PURE__ */ new Set([
-  "CREDENTIALS_ENCRYPTION_KEY",
-  "JWT_SECRET",
-  "MSSQL_CONNECTION_STRING",
-  "GEMINI_API_KEY",
-  "DATABASE_URL"
-]);
-function buildPythonEnv(scriptName) {
-  if (scriptName !== "custom_runner.py") {
-    return void 0;
-  }
-  const cleanEnv = {};
-  for (const [k, v] of Object.entries(process.env)) {
-    if (SENSITIVE_ENV_KEYS.has(k)) continue;
-    if (SENSITIVE_ENV_PREFIXES.some((prefix) => k.startsWith(prefix))) continue;
-    cleanEnv[k] = v;
-  }
-  cleanEnv.PYTHONDONTWRITEBYTECODE = "1";
-  return cleanEnv;
-}
-function runPythonJson(scriptName, payload, timeoutMs = 2e4) {
-  if (!ALLOWED_SCRIPTS.has(scriptName)) {
-    return Promise.reject(new Error(`Disallowed script: ${scriptName}`));
-  }
-  const scriptPath = path.resolve(PYTHON_DIR, scriptName);
-  if (!scriptPath.startsWith(PYTHON_DIR + path.sep)) {
-    return Promise.reject(new Error("Invalid script path"));
-  }
-  return new Promise((resolve, reject) => {
-    const child = execFile(
-      PYTHON_BIN,
-      [scriptPath],
-      {
-        timeout: timeoutMs,
-        maxBuffer: 8 * 1024 * 1024,
-        env: buildPythonEnv(scriptName)
-      },
-      (error, stdout, stderr) => {
-        if (error) {
-          return reject(new Error(stderr?.trim() || error.message));
-        }
-        try {
-          const parsed = JSON.parse(stdout);
-          resolve(parsed);
-        } catch (parseErr) {
-          reject(new Error(`Invalid JSON from ${scriptName}: ${parseErr.message}`));
-        }
+  const todayIst = getIstTodayString();
+  if (toDate >= todayIst) {
+    const intra = await fetchUpstoxIntradayCandles(instrumentKey);
+    if (intra && intra.length > 0) {
+      for (const bar of intra) {
+        const d = bar.date || todayIst;
+        if (d < fromDate || d > toDate) continue;
+        const hhmm = bar.time.length > 5 ? bar.time.slice(-5) : bar.time;
+        const k = `${d} ${hhmm}`;
+        if (seenKey.has(k)) continue;
+        seenKey.add(k);
+        combined.push({
+          date: d,
+          hhmm,
+          open: bar.open,
+          high: bar.high,
+          low: bar.low,
+          close: bar.close,
+          volume: bar.volume
+        });
       }
-    );
-    if (child.stdin) {
-      child.stdin.write(JSON.stringify(payload));
-      child.stdin.end();
     }
-  });
+  }
+  if (combined.length === 0) return null;
+  combined.sort((a, b) => `${a.date} ${a.hhmm}`.localeCompare(`${b.date} ${b.hhmm}`));
+  const uniqueDates = new Set(combined.map((c) => c.date));
+  const multiDay = uniqueDates.size > 1;
+  const candles = combined.map((c) => ({
+    time: multiDay ? `${c.date} ${c.hhmm}` : c.hhmm,
+    date: c.date,
+    open: c.open,
+    high: c.high,
+    low: c.low,
+    close: c.close,
+    volume: c.volume
+  }));
+  if (histCandleCache.size > 200) {
+    const firstKey = histCandleCache.keys().next().value;
+    if (firstKey) histCandleCache.delete(firstKey);
+  }
+  histCandleCache.set(cacheKey, { ts: Date.now(), candles });
+  return candles;
 }
 
 // server/paperEngine.ts
@@ -2968,6 +2824,7 @@ function broadcast(event, payload) {
 }
 var replayScenario = "trending_bull";
 var replayWindow = resolveMarketWindow({ market_days: 1 });
+var replayCalendarSource = "weekday_fallback";
 var replayCursor = 24;
 var replayPlaying = false;
 var replaySpeed = 4;
@@ -3006,6 +2863,16 @@ function rebuildReplayCache(scenario, window) {
   sessionCandlesCache = next;
   dataSourceLabel = "replay_snapshot";
 }
+async function refreshReplayCalendarWindow() {
+  const { window, calendar_source } = await fetchUpstoxTradingDates({
+    market_days: replayWindow.market_days
+  });
+  replayCalendarSource = calendar_source;
+  if (dataSourceLabel === "replay_snapshot") {
+    rebuildReplayCache(replayScenario, window);
+    broadcast("replay_tick", getReplayState());
+  }
+}
 rebuildReplayCache("trending_bull", replayWindow);
 function getVisibleCandlesMap() {
   const out = {};
@@ -3041,17 +2908,17 @@ function getReplayState() {
   const visibleLen = totalBars > 0 ? Math.min(totalBars, Math.max(1, replayCursor)) : 0;
   const currentBar = sample[visibleLen - 1] || sample[0];
   const isLive = dataSourceLabel === "upstox_live";
-  const liveToday = getIstTodayString();
-  const activeStart = isLive ? liveToday : replayWindow.start_date;
-  const activeEnd = isLive ? liveToday : replayWindow.end_date;
-  const activeDays = isLive ? 1 : replayWindow.market_days;
-  const activeDates = isLive ? [liveToday] : replayWindow.dates;
-  const currentDate = isLive ? liveToday : currentBar?.date || replayWindow.end_date || getLatestMarketDay();
+  const activeStart = replayWindow.start_date;
+  const activeEnd = replayWindow.end_date;
+  const activeDays = replayWindow.market_days;
+  const activeDates = replayWindow.dates;
+  const currentDate = currentBar?.date || activeEnd || getLatestMarketDay();
   const rawTime = currentBar?.time || "09:15";
-  const windowLabel = isLive ? `${liveToday} (Live IST Session)` : replayWindow.label;
+  const windowLabel = isLive ? `${replayWindow.label} \xB7 Upstox` : replayWindow.label;
   return {
     scenario: replayScenario,
     data_source: dataSourceLabel,
+    calendar_source: replayCalendarSource,
     cursor: visibleLen,
     total_bars: totalBars,
     current_time: rawTime,
@@ -3069,13 +2936,25 @@ function getReplayState() {
 async function loadReplayScenario(scenario, startCursor = 24, userId, windowInput) {
   stopReplay();
   const hasExplicitWindow = windowInput && (windowInput.market_days !== void 0 && windowInput.market_days !== null && windowInput.market_days !== "" || Boolean(windowInput.start_date) || Boolean(windowInput.end_date));
-  const nextWindow = hasExplicitWindow ? resolveMarketWindow({
-    market_days: windowInput?.market_days,
-    start_date: windowInput?.start_date,
-    end_date: windowInput?.end_date,
-    fallback_days: replayWindow.market_days,
-    fallback_end_date: replayWindow.end_date
-  }) : replayWindow;
+  let nextWindow = replayWindow;
+  if (hasExplicitWindow) {
+    const resolved = await fetchUpstoxTradingDates({
+      market_days: windowInput?.market_days,
+      start_date: windowInput?.start_date,
+      end_date: windowInput?.end_date,
+      fallback_days: replayWindow.market_days,
+      fallback_end_date: replayWindow.end_date
+    });
+    nextWindow = resolved.window;
+    replayCalendarSource = resolved.calendar_source;
+  } else if (replayCalendarSource === "weekday_fallback") {
+    const resolved = await fetchUpstoxTradingDates({
+      market_days: replayWindow.market_days,
+      fallback_days: replayWindow.market_days
+    });
+    nextWindow = resolved.window;
+    replayCalendarSource = resolved.calendar_source;
+  }
   rebuildReplayCache(scenario, nextWindow);
   const totalBars = (sessionCandlesCache[NSE_UNIVERSE[0].symbol] || []).length || 72;
   replayCursor = Math.max(8, Math.min(totalBars, startCursor));
@@ -3083,7 +2962,7 @@ async function loadReplayScenario(scenario, startCursor = 24, userId, windowInpu
     "REPLAY_LOADED",
     "",
     null,
-    `Loaded ${scenario.replace("_", " ")} (${nextWindow.label}) at bar ${replayCursor}/${totalBars}.`,
+    `Loaded ${scenario.replace("_", " ")} (${nextWindow.label} \xB7 ${replayCalendarSource}) at bar ${replayCursor}/${totalBars}.`,
     "replay",
     userId
   );
@@ -3091,30 +2970,73 @@ async function loadReplayScenario(scenario, startCursor = 24, userId, windowInpu
   broadcast("replay_tick", state);
   return state;
 }
-async function refreshLiveUpstoxMarketData(userId) {
-  const ltps = await fetchUpstoxLiveLtps();
-  if (!ltps) {
+async function refreshLiveUpstoxMarketData(userId, windowInput) {
+  if (!hasActiveUpstoxToken()) {
     return {
       usedLive: false,
-      message: "Upstox token expired or unavailable. Continuing on clearly labeled Replay Snapshot."
+      message: "Upstox token expired or unavailable. Continuing on Replay Snapshot (save token in Integrations)."
     };
   }
-  let loaded = 0;
-  for (const inst of NSE_UNIVERSE) {
-    const candles = await fetchUpstoxIntradayCandles(inst.instrument_key);
-    if (candles && candles.length >= 6) {
-      sessionCandlesCache[inst.symbol] = candles;
-      loaded += 1;
-    } else if (ltps[inst.symbol]) {
-      const existing = sessionCandlesCache[inst.symbol] || generateSessionCandles(inst, replayScenario);
-      const last = existing[existing.length - 1];
-      if (last) {
-        last.close = ltps[inst.symbol];
-        last.high = Math.max(last.high, ltps[inst.symbol]);
-        last.low = Math.min(last.low, ltps[inst.symbol]);
-      }
-      sessionCandlesCache[inst.symbol] = existing;
+  const hasWindowArgs = Boolean(
+    windowInput && (windowInput.market_days !== void 0 && windowInput.market_days !== null && windowInput.market_days !== "" || windowInput.start_date || windowInput.end_date)
+  );
+  const resolved = await fetchUpstoxTradingDates(
+    hasWindowArgs ? { ...windowInput, fallback_days: replayWindow.market_days } : {
+      market_days: replayWindow.market_days,
+      start_date: replayWindow.start_date,
+      end_date: replayWindow.end_date
     }
+  );
+  replayWindow = resolved.window;
+  replayCalendarSource = resolved.calendar_source;
+  const ltps = await fetchUpstoxLiveLtps();
+  let loaded = 0;
+  const batchSize = 6;
+  for (let i = 0; i < NSE_UNIVERSE.length; i += batchSize) {
+    const batch = NSE_UNIVERSE.slice(i, i + batchSize);
+    await Promise.all(
+      batch.map(async (inst) => {
+        const hist = await fetchUpstoxHistorical5mCandles(
+          inst.instrument_key,
+          replayWindow.start_date,
+          replayWindow.end_date
+        );
+        if (hist && hist.length >= 2) {
+          sessionCandlesCache[inst.symbol] = hist;
+          loaded += 1;
+          return;
+        }
+        const intra = await fetchUpstoxIntradayCandles(inst.instrument_key);
+        if (intra && intra.length >= 2) {
+          sessionCandlesCache[inst.symbol] = intra;
+          loaded += 1;
+          return;
+        }
+        if (ltps?.[inst.symbol]) {
+          const existing = sessionCandlesCache[inst.symbol] || generateSessionCandles(inst, replayScenario, replayWindow.end_date);
+          const last = existing[existing.length - 1];
+          if (last) {
+            last.close = ltps[inst.symbol];
+            last.high = Math.max(last.high, ltps[inst.symbol]);
+            last.low = Math.min(last.low, ltps[inst.symbol]);
+          }
+          sessionCandlesCache[inst.symbol] = existing;
+        }
+      })
+    );
+  }
+  if (loaded === 0 && !ltps) {
+    return {
+      usedLive: false,
+      message: "Upstox returned no candles/quotes for this date range. Continuing on Replay Snapshot."
+    };
+  }
+  const sampleDates = Array.from(
+    new Set((sessionCandlesCache[NSE_UNIVERSE[0].symbol] || []).map((c) => c.date).filter(Boolean))
+  ).sort();
+  if (sampleDates.length > 0) {
+    replayWindow = resolveMarketWindow({ resolved_dates: sampleDates });
+    replayCalendarSource = "upstox_historical";
   }
   dataSourceLabel = "upstox_live";
   replayCursor = Math.max(...Object.values(sessionCandlesCache).map((c) => c.length));
@@ -3123,12 +3045,13 @@ async function refreshLiveUpstoxMarketData(userId) {
     "LIVE_SYNC",
     "",
     null,
-    `Synced read-only Upstox live quotes (${loaded} intraday candle series).`,
+    `Synced Upstox historical/live 5m candles (${loaded}/${NSE_UNIVERSE.length} stocks \xB7 ${replayWindow.label}).`,
     "live",
     userId
   );
-  broadcast("market_sync", { data_source: "upstox_live", loaded });
-  return { usedLive: true, message: `Synced live read-only quotes from Upstox (${loaded} full candle series).` };
+  const state = getReplayState();
+  broadcast("market_sync", { data_source: "upstox_live", loaded, state });
+  return { usedLive: true, message: `Synced ${loaded} NSE stocks from Upstox (${replayWindow.label}).`, state };
 }
 function applyLiveLtpMap(ltps) {
   const nowTime = (/* @__PURE__ */ new Date()).toLocaleTimeString("en-IN", { hour12: false, hour: "2-digit", minute: "2-digit" });
@@ -3204,7 +3127,7 @@ async function startLiveFeed(intervalMs, userId) {
   liveFeedActive = true;
   liveFeedStatus = "streaming";
   liveFeedLastError = "";
-  await db.update(riskConfigs).set({ liveFeedIntervalMs, updatedAt: /* @__PURE__ */ new Date() }).where(eq5(riskConfigs.userId, uid));
+  await db.update(riskConfigs).set({ liveFeedIntervalMs, updatedAt: /* @__PURE__ */ new Date() }).where(eq4(riskConfigs.userId, uid));
   broadcast("live_tick", getLiveFeedStatus());
   void runLiveFeedCycle();
   return getLiveFeedStatus();
@@ -3226,8 +3149,8 @@ async function getTodayNetStats(userId) {
     grossPnl: paperTrades.grossPnl,
     totalCharges: paperTrades.totalCharges,
     closedAt: paperTrades.closedAt
-  }).from(paperTrades).where(eq5(paperTrades.userId, uid)).orderBy(asc3(paperTrades.id));
-  const positions = await db.select().from(paperPositions).where(eq5(paperPositions.userId, uid)).orderBy(asc3(paperPositions.id));
+  }).from(paperTrades).where(eq4(paperTrades.userId, uid)).orderBy(asc2(paperTrades.id));
+  const positions = await db.select().from(paperPositions).where(eq4(paperPositions.userId, uid)).orderBy(asc2(paperPositions.id));
   const cfg = await getRiskConfig(uid);
   const slippageBps = Number(cfg.paper_slippage_bps || 5);
   const realizedNet = trades.reduce((a, t) => a + Number(t.netPnl || 0), 0);
@@ -3276,7 +3199,7 @@ async function openPaperPosition(input) {
   if (cfg.daily_goal_locked && cfg.daily_goal_lock_enabled) {
     throw new Error("Daily Goal Lock is active because your net profit target was achieved. Unlock to trade further.");
   }
-  const [openCountRow] = await db.select({ cnt: count3() }).from(paperPositions).where(eq5(paperPositions.userId, uid));
+  const [openCountRow] = await db.select({ cnt: count2() }).from(paperPositions).where(eq4(paperPositions.userId, uid));
   if (Number(openCountRow?.cnt ?? 0) >= Number(cfg.max_open_positions || 3)) {
     throw new Error(`Max open positions limit (${cfg.max_open_positions}) reached.`);
   }
@@ -3284,7 +3207,7 @@ async function openPaperPosition(input) {
   if (!inst) {
     throw new Error(`Unknown NSE symbol: ${input.symbol}`);
   }
-  const [sectorRow] = await db.select({ cnt: count3() }).from(paperPositions).where(and(eq5(paperPositions.userId, uid), eq5(paperPositions.sector, inst.sector)));
+  const [sectorRow] = await db.select({ cnt: count2() }).from(paperPositions).where(and(eq4(paperPositions.userId, uid), eq4(paperPositions.sector, inst.sector)));
   if (Number(sectorRow?.cnt ?? 0) >= Number(cfg.sector_cap || 2)) {
     throw new Error(`Sector exposure cap (${cfg.sector_cap}) reached for ${inst.sector}.`);
   }
@@ -3321,7 +3244,7 @@ async function openPaperPosition(input) {
   return serializePosition(inserted);
 }
 async function closePaperPosition(posId, exitPrice, exitReason, expectedUserId) {
-  const cond = expectedUserId ? and(eq5(paperPositions.id, posId), eq5(paperPositions.userId, expectedUserId)) : eq5(paperPositions.id, posId);
+  const cond = expectedUserId ? and(eq4(paperPositions.id, posId), eq4(paperPositions.userId, expectedUserId)) : eq4(paperPositions.id, posId);
   const [pos] = await db.select().from(paperPositions).where(cond);
   if (!pos) throw new Error("Position not found");
   const uid = pos.userId;
@@ -3360,13 +3283,13 @@ async function closePaperPosition(posId, exitPrice, exitReason, expectedUserId) 
     openedAt: pos.openedAt,
     closedAt: now
   });
-  await db.delete(paperPositions).where(eq5(paperPositions.id, posId));
+  await db.delete(paperPositions).where(eq4(paperPositions.id, posId));
   const summaryMsg = `${exitReason} ${pos.symbol} x${pos.qty} @ \u20B9${exitPrice.toFixed(2)} | Gross \u20B9${ch.gross_pnl.toFixed(2)} \xB7 Fees/Slip -\u20B9${ch.total_charges.toFixed(2)} \xB7 Net ${ch.net_pnl >= 0 ? "+" : ""}\u20B9${ch.net_pnl.toFixed(2)}`;
   await logDecision(exitReason, pos.symbol, exitPrice, summaryMsg, pos.mode, uid);
   void sendTelegramAlert(summaryMsg, "PAPER_EXIT");
   const stats = await getTodayNetStats(uid);
   if (cfg.daily_goal_lock_enabled && stats.realized_net >= Number(cfg.daily_profit_goal || 100)) {
-    await db.update(riskConfigs).set({ dailyGoalLocked: true, autoTraderActive: false, updatedAt: now }).where(eq5(riskConfigs.userId, uid));
+    await db.update(riskConfigs).set({ dailyGoalLocked: true, autoTraderActive: false, updatedAt: now }).where(eq4(riskConfigs.userId, uid));
     const lockMsg = `Daily Net Goal achieved (\u20B9${stats.realized_net.toFixed(2)} / \u20B9${Number(cfg.daily_profit_goal).toFixed(2)}). Daily Goal Lock enabled to protect gains.`;
     await logDecision("DAILY_GOAL_LOCK", pos.symbol, exitPrice, lockMsg, pos.mode, uid);
     void sendTelegramAlert(lockMsg, "GOAL_LOCK");
@@ -3376,12 +3299,12 @@ async function closePaperPosition(posId, exitPrice, exitReason, expectedUserId) 
       killSwitchReason: `Daily max loss hit (\u20B9${stats.realized_net.toFixed(2)})`,
       autoTraderActive: false,
       updatedAt: now
-    }).where(eq5(riskConfigs.userId, uid));
+    }).where(eq4(riskConfigs.userId, uid));
     const ksMsg = `Kill Switch engaged: Daily net loss reached \u20B9${stats.realized_net.toFixed(2)} (limit -\u20B9${Math.abs(Number(cfg.daily_max_loss)).toFixed(2)}).`;
     await logDecision("KILL_SWITCH", "", exitPrice, ksMsg, pos.mode, uid);
     void sendTelegramAlert(ksMsg, "KILL_SWITCH");
   } else if (stats.consecutive_losses >= Number(cfg.max_consecutive_losses || 2)) {
-    await db.update(riskConfigs).set({ autoTraderActive: false, updatedAt: now }).where(eq5(riskConfigs.userId, uid));
+    await db.update(riskConfigs).set({ autoTraderActive: false, updatedAt: now }).where(eq4(riskConfigs.userId, uid));
     const cdMsg = `Auto-trader paused after ${stats.consecutive_losses} consecutive losses to prevent tilt trading.`;
     await logDecision("COOLDOWN_PAUSE", "", exitPrice, cdMsg, pos.mode, uid);
     void sendTelegramAlert(cdMsg, "COOLDOWN");
@@ -3391,7 +3314,7 @@ async function closePaperPosition(posId, exitPrice, exitReason, expectedUserId) 
 }
 async function squareOffAllPositions(reason = "MANUAL_SQUAREOFF_ALL", userId) {
   const uid = userId ?? await resolveOwnerUserId();
-  const positions = await db.select({ id: paperPositions.id, symbol: paperPositions.symbol }).from(paperPositions).where(eq5(paperPositions.userId, uid));
+  const positions = await db.select({ id: paperPositions.id, symbol: paperPositions.symbol }).from(paperPositions).where(eq4(paperPositions.userId, uid));
   const results = [];
   for (const p of positions) {
     results.push(await closePaperPosition(p.id, getLatestPrice(p.symbol), reason, uid));
@@ -3470,7 +3393,7 @@ async function evaluatePositionsOnBar(barTime) {
       trailingActive: trailActive,
       mfe: Math.round(mfe * 100) / 100,
       mae: Math.round(mae * 100) / 100
-    }).where(eq5(paperPositions.id, p.id));
+    }).where(eq4(paperPositions.id, p.id));
     const waitForProfit = Boolean(cfg.only_sell_on_profit);
     if (isBuy) {
       if (!waitForProfit && bar.low <= sl) {
@@ -3501,14 +3424,14 @@ async function runAutoTraderStep(userId) {
   const cfg = await getRiskConfig(uid);
   if (!cfg.auto_trader_active || cfg.kill_switch_active) return;
   if (cfg.daily_goal_locked && cfg.daily_goal_lock_enabled) return;
-  const openRows = await db.select({ symbol: paperPositions.symbol }).from(paperPositions).where(eq5(paperPositions.userId, uid));
+  const openRows = await db.select({ symbol: paperPositions.symbol }).from(paperPositions).where(eq4(paperPositions.userId, uid));
   if (openRows.length >= Number(cfg.max_open_positions || 3)) return;
   const visible = getVisibleCandlesMap();
   const heldSymbols = new Set(openRows.map((r) => r.symbol));
   const modeLabel = dataSourceLabel === "upstox_live" ? "live" : "replay";
   try {
     if (cfg.auto_strategy_source === "custom_script" && cfg.auto_custom_strategy_id) {
-      const [custom] = await db.select().from(customStrategies).where(and(eq5(customStrategies.id, cfg.auto_custom_strategy_id), eq5(customStrategies.userId, uid)));
+      const [custom] = await db.select().from(customStrategies).where(and(eq4(customStrategies.id, cfg.auto_custom_strategy_id), eq4(customStrategies.userId, uid)));
       if (!custom) {
         await logDecision(
           "AUTO_ERROR",
@@ -3654,7 +3577,7 @@ async function runAutoTraderStep(userId) {
   }
 }
 async function evaluatePriceAlerts() {
-  const alerts = await db.select().from(priceAlerts).where(and(eq5(priceAlerts.active, true), eq5(priceAlerts.triggered, false)));
+  const alerts = await db.select().from(priceAlerts).where(and(eq4(priceAlerts.active, true), eq4(priceAlerts.triggered, false)));
   if (!alerts.length) return;
   const now = /* @__PURE__ */ new Date();
   for (const a of alerts) {
@@ -3694,7 +3617,7 @@ async function evaluatePriceAlerts() {
       reason = `${sym} gained +${chgPct.toFixed(2)}% (alert threshold +${thr.toFixed(2)}%)`;
     }
     if (hit) {
-      await db.update(priceAlerts).set({ triggered: true, triggeredAt: now, triggeredPrice: bar.close }).where(eq5(priceAlerts.id, a.id));
+      await db.update(priceAlerts).set({ triggered: true, triggeredAt: now, triggeredPrice: bar.close }).where(eq4(priceAlerts.id, a.id));
       const note = String(a.note || "").trim();
       const msg = `ALERT: ${reason}${note ? ` \u2014 ${note}` : ""}`;
       await logDecision("PRICE_ALERT", sym, bar.close, msg, dataSourceLabel === "upstox_live" ? "live" : "replay", a.userId);
@@ -3779,7 +3702,7 @@ async function handleTelegramCommand(cmd, args) {
         `Win Rate: ${stats.win_rate}% (${stats.win_count}/${stats.closed_trades_count})`
       ].join("\n");
     case "/positions": {
-      const open = await db.select().from(paperPositions).where(eq5(paperPositions.userId, ownerId));
+      const open = await db.select().from(paperPositions).where(eq4(paperPositions.userId, ownerId));
       if (!open.length) return "No open paper positions right now.";
       return open.map(
         (p) => `${p.direction} ${p.symbol} x${p.qty} @ \u20B9${Number(p.entryPrice).toFixed(2)} -> \u20B9${Number(p.currentPrice).toFixed(2)} (SL \u20B9${Number(p.stopLoss).toFixed(2)} / TP \u20B9${Number(p.targetPrice).toFixed(2)})`
@@ -3806,7 +3729,7 @@ async function handleTelegramCommand(cmd, args) {
     case "/goal": {
       const amt = Number(args);
       if (!Number.isFinite(amt) || amt < 20) return "Usage: /goal <amount> (minimum \u20B920)";
-      await db.update(riskConfigs).set({ dailyProfitGoal: amt, netTargetPerTrade: amt, dailyGoalLocked: false, updatedAt: /* @__PURE__ */ new Date() }).where(eq5(riskConfigs.userId, ownerId));
+      await db.update(riskConfigs).set({ dailyProfitGoal: amt, netTargetPerTrade: amt, dailyGoalLocked: false, updatedAt: /* @__PURE__ */ new Date() }).where(eq4(riskConfigs.userId, ownerId));
       await logDecision(
         "GOAL_UPDATED",
         "",
@@ -3818,12 +3741,12 @@ async function handleTelegramCommand(cmd, args) {
       return `Updated Daily Net Profit Goal to \u20B9${amt.toFixed(2)}. Daily Goal Lock reset.`;
     }
     case "/pause":
-      await db.update(riskConfigs).set({ autoTraderActive: false, updatedAt: /* @__PURE__ */ new Date() }).where(eq5(riskConfigs.userId, ownerId));
+      await db.update(riskConfigs).set({ autoTraderActive: false, updatedAt: /* @__PURE__ */ new Date() }).where(eq4(riskConfigs.userId, ownerId));
       return "Auto-Trader paused. Existing positions remain protected by SL/TP.";
     case "/auto":
     case "/resume":
       if (cfg.kill_switch_active) return "Cannot resume: Kill Switch is active.";
-      await db.update(riskConfigs).set({ autoTraderActive: true, updatedAt: /* @__PURE__ */ new Date() }).where(eq5(riskConfigs.userId, ownerId));
+      await db.update(riskConfigs).set({ autoTraderActive: true, updatedAt: /* @__PURE__ */ new Date() }).where(eq4(riskConfigs.userId, ownerId));
       return "Auto-Trader ARMED in PAPER_TRADING_ONLY mode.";
     case "/squareoff": {
       const closed = await squareOffAllPositions("TELEGRAM_SQUAREOFF", ownerId);
@@ -3837,6 +3760,453 @@ async function handleTelegramCommand(cmd, args) {
 
 // server/routes/api.routes.ts
 import { Router } from "express";
+
+// server/auth.ts
+import { asc as asc3, count as count3, eq as eq5, lte, or } from "drizzle-orm";
+
+// server/cryptoBox.ts
+import crypto2 from "crypto";
+var EPHEMERAL_JWT_KEY = crypto2.randomBytes(32);
+var EPHEMERAL_ENC_KEY = crypto2.randomBytes(32);
+function getJwtKey() {
+  const raw = (process.env.JWT_SECRET || "").trim();
+  if (!raw) return EPHEMERAL_JWT_KEY;
+  return crypto2.createHash("sha256").update(raw).digest();
+}
+function getEncryptionKey() {
+  const raw = (process.env.CREDENTIALS_ENCRYPTION_KEY || "").trim();
+  if (!raw) return EPHEMERAL_ENC_KEY;
+  return crypto2.createHash("sha256").update(raw).digest();
+}
+function isEncryptionKeyPersistent() {
+  return Boolean((process.env.CREDENTIALS_ENCRYPTION_KEY || "").trim());
+}
+function encryptSecret(plaintext) {
+  const clean = plaintext.trim();
+  if (!clean) return "";
+  const iv = crypto2.randomBytes(12);
+  const cipher = crypto2.createCipheriv("aes-256-gcm", getEncryptionKey(), iv);
+  const encrypted = Buffer.concat([cipher.update(clean, "utf8"), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `${iv.toString("base64url")}.${tag.toString("base64url")}.${encrypted.toString("base64url")}`;
+}
+function decryptSecret(packed) {
+  if (!packed) return "";
+  const parts = packed.split(".");
+  if (parts.length !== 3) return "";
+  try {
+    const [ivB64, tagB64, dataB64] = parts;
+    const decipher = crypto2.createDecipheriv(
+      "aes-256-gcm",
+      getEncryptionKey(),
+      Buffer.from(ivB64, "base64url")
+    );
+    decipher.setAuthTag(Buffer.from(tagB64, "base64url"));
+    const dec = Buffer.concat([decipher.update(Buffer.from(dataB64, "base64url")), decipher.final()]);
+    return dec.toString("utf8");
+  } catch {
+    return "";
+  }
+}
+function hashPassword(password) {
+  const salt = crypto2.randomBytes(16).toString("hex");
+  const hash = crypto2.scryptSync(password, salt, 64).toString("hex");
+  return { hash, salt };
+}
+function verifyPassword(password, hashHex, saltHex) {
+  if (!password || !hashHex || !saltHex) return false;
+  try {
+    const computed = crypto2.scryptSync(password, saltHex, 64);
+    const stored = Buffer.from(hashHex, "hex");
+    if (computed.length !== stored.length) return false;
+    return crypto2.timingSafeEqual(computed, stored);
+  } catch {
+    return false;
+  }
+}
+function signJwt(claims, ttlSeconds = 60 * 60 * 24 * 7) {
+  const header = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url");
+  const now = Math.floor(Date.now() / 1e3);
+  const fullClaims = {
+    sub: claims.sub,
+    username: claims.username,
+    role: claims.role,
+    jti: crypto2.randomBytes(16).toString("hex"),
+    iat: now,
+    exp: now + ttlSeconds
+  };
+  const payload = Buffer.from(JSON.stringify(fullClaims)).toString("base64url");
+  const data = `${header}.${payload}`;
+  const sig = crypto2.createHmac("sha256", getJwtKey()).update(data).digest("base64url");
+  return `${data}.${sig}`;
+}
+function verifyJwt(token) {
+  if (!token) return null;
+  const parts = token.split(".");
+  if (parts.length !== 3) return null;
+  const [header, payload, sig] = parts;
+  try {
+    const data = `${header}.${payload}`;
+    const expected = crypto2.createHmac("sha256", getJwtKey()).update(data).digest();
+    const provided = Buffer.from(sig, "base64url");
+    if (expected.length !== provided.length || !crypto2.timingSafeEqual(expected, provided)) {
+      return null;
+    }
+    const claims = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+    const now = Math.floor(Date.now() / 1e3);
+    if (typeof claims.sub !== "number" || typeof claims.username !== "string" || claims.role !== "owner" && claims.role !== "user" || typeof claims.jti !== "string" || typeof claims.exp !== "number" || claims.exp <= now) {
+      return null;
+    }
+    return claims;
+  } catch {
+    return null;
+  }
+}
+function maskSecret(value, head = 4, tail = 4) {
+  if (!value) return "";
+  if (value.length <= head + tail + 2) return "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022";
+  return `${value.slice(0, head)}\u2022\u2022\u2022\u2022${value.slice(-tail)}`;
+}
+
+// server/auth.ts
+var authAttempts = /* @__PURE__ */ new Map();
+var AUTH_WINDOW_MS = 6e4;
+var AUTH_MAX_ATTEMPTS = 15;
+function checkAuthRateLimit(ip) {
+  const key = ip || "unknown";
+  const now = Date.now();
+  const prev = (authAttempts.get(key) || []).filter((t) => now - t < AUTH_WINDOW_MS);
+  if (prev.length >= AUTH_MAX_ATTEMPTS) {
+    authAttempts.set(key, prev);
+    return false;
+  }
+  prev.push(now);
+  authAttempts.set(key, prev);
+  if (authAttempts.size > 500) {
+    for (const [k, times] of authAttempts.entries()) {
+      if (times.every((t) => now - t >= AUTH_WINDOW_MS)) authAttempts.delete(k);
+    }
+  }
+  return true;
+}
+function deriveUsername(row) {
+  if (row.username && row.username.trim()) return row.username.trim().toLowerCase();
+  if (row.email && row.email.includes("@")) return row.email.split("@")[0].toLowerCase();
+  return row.uid.slice(0, 16).toLowerCase();
+}
+async function ensureUserIntegrationRow(userId) {
+  await db.insert(userIntegrations).values({ userId, updatedAt: /* @__PURE__ */ new Date() }).onConflictDoNothing({ target: userIntegrations.userId });
+}
+async function getAuthStatus() {
+  const [row] = await db.select({ cnt: count3() }).from(users);
+  const userCount = Number(row?.cnt ?? 0);
+  return {
+    has_users: userCount > 0,
+    user_count: userCount,
+    single_user_mode: false,
+    owner_env_managed: false,
+    paper_trading_only: true,
+    encryption_persistent: isEncryptionKeyPersistent(),
+    owner_env_available: false
+  };
+}
+async function getUserIntegrationsMasked(userId, _role, replayUnlocked) {
+  await ensureUserIntegrationRow(userId);
+  const [row] = await db.select().from(userIntegrations).where(eq5(userIntegrations.userId, userId));
+  const dbUpstoxTok = decryptSecret(row?.upstoxAccessTokenEnc || "");
+  const dbTgBot = decryptSecret(row?.telegramBotTokenEnc || "");
+  const dbTgChat = decryptSecret(row?.telegramChatIdEnc || "");
+  const hasDbUpstox = Boolean(row?.upstoxAccessTokenEnc || row?.upstoxApiKeyEnc);
+  const meta = dbUpstoxTok ? decodeJwtMeta(dbUpstoxTok) : { userId: "", expIso: "", expired: true, remainingMinutes: 0 };
+  const hasUpstoxToken = Boolean(row?.upstoxAccessTokenEnc);
+  const hasUpstoxApiKey = Boolean(row?.upstoxApiKeyEnc);
+  const hasUpstoxApiSecret = Boolean(row?.upstoxApiSecretEnc);
+  const hasUpstox = hasDbUpstox;
+  const upstoxSource = hasDbUpstox ? "db" : "none";
+  const hasDbTg = Boolean(row?.telegramBotTokenEnc && row?.telegramChatIdEnc);
+  const hasTelegram = hasDbTg;
+  const telegramSource = hasDbTg ? "db" : "none";
+  const hasDbMssql = Boolean(row?.mssqlConnEnc);
+  const hasMssql = hasDbMssql;
+  const mssqlSource = hasDbMssql ? "db" : "none";
+  return {
+    has_upstox: hasUpstox,
+    has_upstox_token: hasUpstoxToken,
+    has_upstox_api_key: hasUpstoxApiKey,
+    has_upstox_api_secret: hasUpstoxApiSecret,
+    upstox_token_masked: dbUpstoxTok ? maskSecret(dbUpstoxTok, 6, 4) : row?.upstoxTokenMasked || "",
+    upstox_token_exp: meta.expIso || row?.upstoxTokenExp || "",
+    upstox_token_expired: !dbUpstoxTok || meta.expired,
+    upstox_user_id: meta.userId || row?.upstoxUserId || "",
+    upstox_redirect_uri: row?.upstoxRedirectUri || "",
+    upstox_source: upstoxSource,
+    has_telegram: hasTelegram,
+    telegram_bot_token_masked: dbTgBot ? maskSecret(dbTgBot, 6, 4) : row?.telegramBotTokenMasked || "",
+    telegram_chat_id_masked: dbTgChat ? `\u2022\u2022\u2022\u2022${dbTgChat.slice(-4)}` : row?.telegramChatIdMasked || "",
+    telegram_source: telegramSource,
+    has_mssql: hasMssql,
+    mssql_source: mssqlSource,
+    uses_owner_env: false,
+    encryption_persistent: isEncryptionKeyPersistent(),
+    integration_ready: hasUpstox || replayUnlocked,
+    updated_at: row?.updatedAt instanceof Date ? row.updatedAt.toISOString() : ""
+  };
+}
+async function toPublicUser(row) {
+  const role = row.role === "owner" ? "owner" : "user";
+  const replayUnlocked = Boolean(row.replayUnlocked);
+  const integ = await getUserIntegrationsMasked(row.id, role, replayUnlocked);
+  const uname = deriveUsername(row);
+  return {
+    id: Number(row.id),
+    username: uname,
+    display_name: row.displayName || uname,
+    email: row.email || "",
+    role,
+    replay_unlocked: replayUnlocked,
+    created_at: row.createdAt instanceof Date ? row.createdAt.toISOString() : String(row.createdAt),
+    integration_ready: integ.integration_ready,
+    has_upstox: integ.has_upstox,
+    has_telegram: integ.has_telegram,
+    has_mssql: integ.has_mssql,
+    uses_owner_env: integ.uses_owner_env
+  };
+}
+async function syncUserRuntimeFromDb(userId) {
+  const [row] = await db.select().from(userIntegrations).where(eq5(userIntegrations.userId, userId));
+  const upstoxTok = row ? decryptSecret(row.upstoxAccessTokenEnc || "") : "";
+  const upstoxKey = row ? decryptSecret(row.upstoxApiKeyEnc || "") : "";
+  const upstoxSecret = row ? decryptSecret(row.upstoxApiSecretEnc || "") : "";
+  const redirectUri = row ? row.upstoxRedirectUri || "" : "";
+  await updateUpstoxRuntimeConfig({
+    access_token: upstoxTok,
+    api_key: upstoxKey,
+    api_secret: upstoxSecret,
+    redirect_uri: redirectUri,
+    replace: true
+  });
+  const tgBot = row ? decryptSecret(row.telegramBotTokenEnc || "") : "";
+  const tgChat = row ? decryptSecret(row.telegramChatIdEnc || "") : "";
+  await updateTelegramConfig(tgBot, tgChat, true);
+}
+async function registerUser(input) {
+  const rawIdentifier = String(input.username || "").trim().toLowerCase();
+  const password = String(input.password || "");
+  const inputEmail = String(input.email || "").trim().toLowerCase().slice(0, 120);
+  let username = rawIdentifier;
+  let email = inputEmail;
+  if (rawIdentifier.includes("@")) {
+    if (!email) email = rawIdentifier.slice(0, 120);
+    const localPart = rawIdentifier.split("@")[0] || "user";
+    username = localPart.replace(/[^a-z0-9._-]/g, "").slice(0, 32);
+    if (username.length < 3) username = `${username}_user`.slice(0, 32);
+  }
+  const displayName = String(input.display_name || "").trim().slice(0, 60) || username;
+  if (!/^[a-z0-9._-]{3,32}$/.test(username)) {
+    throw new Error("Username must be 3\u201332 characters using letters, numbers, dot, underscore, or hyphen.");
+  }
+  if (password.length < 8 || password.length > 128) {
+    throw new Error("Password must be between 8 and 128 characters.");
+  }
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    throw new Error("Please enter a valid email address or leave it blank.");
+  }
+  const [dupUser] = await db.select({ id: users.id }).from(users).where(eq5(users.username, username)).limit(1);
+  if (dupUser) {
+    const err = new Error("That username is already registered. Please sign in or pick another.");
+    err.status = 409;
+    throw err;
+  }
+  if (email) {
+    const [dupEmail] = await db.select({ id: users.id }).from(users).where(eq5(users.email, email)).limit(1);
+    if (dupEmail) {
+      const err = new Error("That email is already registered. Please sign in.");
+      err.status = 409;
+      throw err;
+    }
+  }
+  const now = /* @__PURE__ */ new Date();
+  const { hash, salt } = hashPassword(password);
+  const [inserted] = await db.insert(users).values({
+    uid: `user:${username}:${now.getTime()}`,
+    username,
+    displayName,
+    email,
+    passwordHash: hash,
+    passwordSalt: salt,
+    role: "user",
+    replayUnlocked: false,
+    createdAt: now,
+    updatedAt: now
+  }).returning();
+  await ensureUserIntegrationRow(inserted.id);
+  await ensureUserWorkspaceDefaults(inserted.id);
+  await syncUserRuntimeFromDb(inserted.id);
+  const user = await toPublicUser(inserted);
+  const token = signJwt({ sub: user.id, username: user.username, role: "user" });
+  return {
+    token,
+    user,
+    integrations: await getUserIntegrationsMasked(user.id, "user", user.replay_unlocked)
+  };
+}
+async function loginUser(input) {
+  const identifier = String(input.username || "").trim().toLowerCase();
+  const password = String(input.password || "");
+  if (!identifier || !password) {
+    throw new Error("Username and password are required.");
+  }
+  const [row] = await db.select().from(users).where(or(eq5(users.username, identifier), eq5(users.email, identifier))).limit(1);
+  if (!row) {
+    throw new Error("Account not found. Please create an account first.");
+  }
+  if (!row.passwordHash || !row.passwordSalt || !verifyPassword(password, row.passwordHash, row.passwordSalt)) {
+    throw new Error("Incorrect password. Please try again.");
+  }
+  await syncUserRuntimeFromDb(row.id);
+  const user = await toPublicUser(row);
+  const role = row.role === "owner" ? "owner" : "user";
+  const token = signJwt({ sub: user.id, username: user.username, role });
+  return {
+    token,
+    user,
+    integrations: await getUserIntegrationsMasked(user.id, role, user.replay_unlocked)
+  };
+}
+async function revokeJwt(jti, exp) {
+  const nowSec = Math.floor(Date.now() / 1e3);
+  await db.delete(revokedJtis).where(lte(revokedJtis.expiresAt, nowSec));
+  await db.insert(revokedJtis).values({ jti, expiresAt: exp }).onConflictDoNothing({ target: revokedJtis.jti });
+  await updateUpstoxRuntimeConfig({ replace: true });
+  await updateTelegramConfig("", "", true);
+}
+function requireJwt(req, res, next) {
+  const header = req.headers.authorization || "";
+  const match = /^Bearer\s+(.+)$/i.exec(header);
+  if (!match) {
+    res.status(401).json({ error: "Authentication required. Please sign in." });
+    return;
+  }
+  const claims = verifyJwt(match[1].trim());
+  if (!claims) {
+    res.status(401).json({ error: "Session expired or invalid. Please sign in again." });
+    return;
+  }
+  void (async () => {
+    try {
+      const [revoked] = await db.select({ jti: revokedJtis.jti }).from(revokedJtis).where(eq5(revokedJtis.jti, claims.jti)).limit(1);
+      if (revoked) {
+        res.status(401).json({ error: "Session has been signed out. Please sign in again." });
+        return;
+      }
+      const [row] = await db.select().from(users).where(eq5(users.id, claims.sub)).limit(1);
+      if (!row) {
+        res.status(401).json({ error: "Account no longer exists." });
+        return;
+      }
+      req.authUser = {
+        ...await toPublicUser(row),
+        jti: claims.jti,
+        exp: claims.exp
+      };
+      next();
+    } catch (err) {
+      console.error("Auth verification error:", err);
+      res.status(500).json({ error: "Database verification failed. Please try again." });
+    }
+  })();
+}
+function requireOwner(req, res, next) {
+  if (!req.authUser || req.authUser.role !== "owner") {
+    res.status(403).json({ error: "Owner permission required." });
+    return;
+  }
+  next();
+}
+async function unlockReplayForUser(userId) {
+  const [row] = await db.update(users).set({ replayUnlocked: true, updatedAt: /* @__PURE__ */ new Date() }).where(eq5(users.id, userId)).returning();
+  return toPublicUser(row);
+}
+async function saveUserIntegrations(userId, role, replayUnlocked, input) {
+  await ensureUserIntegrationRow(userId);
+  const [cur] = await db.select().from(userIntegrations).where(eq5(userIntegrations.userId, userId));
+  const upstoxTok = typeof input.upstox_access_token === "string" && input.upstox_access_token.trim() ? input.upstox_access_token.trim() : "";
+  const upstoxKey = typeof input.upstox_api_key === "string" && input.upstox_api_key.trim() ? input.upstox_api_key.trim() : "";
+  const upstoxSecret = typeof input.upstox_api_secret === "string" && input.upstox_api_secret.trim() ? input.upstox_api_secret.trim() : "";
+  const redirectUri = typeof input.upstox_redirect_uri === "string" ? input.upstox_redirect_uri.trim().slice(0, 300) : cur.upstoxRedirectUri;
+  const tgBot = typeof input.telegram_bot_token === "string" && input.telegram_bot_token.trim() ? input.telegram_bot_token.trim() : "";
+  const tgChat = typeof input.telegram_chat_id === "string" && input.telegram_chat_id.trim() ? input.telegram_chat_id.trim() : "";
+  const mssqlConn = typeof input.mssql_connection_string === "string" && input.mssql_connection_string.trim() ? input.mssql_connection_string.trim() : "";
+  const tokMeta = upstoxTok ? decodeJwtMeta(upstoxTok) : null;
+  await db.update(userIntegrations).set({
+    upstoxAccessTokenEnc: upstoxTok ? encryptSecret(upstoxTok) : cur.upstoxAccessTokenEnc,
+    upstoxApiKeyEnc: upstoxKey ? encryptSecret(upstoxKey) : cur.upstoxApiKeyEnc,
+    upstoxApiSecretEnc: upstoxSecret ? encryptSecret(upstoxSecret) : cur.upstoxApiSecretEnc,
+    upstoxRedirectUri: redirectUri,
+    upstoxTokenMasked: upstoxTok ? maskSecret(upstoxTok, 6, 4) : cur.upstoxTokenMasked,
+    upstoxTokenExp: tokMeta ? tokMeta.expIso : cur.upstoxTokenExp,
+    upstoxUserId: tokMeta ? tokMeta.userId : cur.upstoxUserId,
+    upstoxLastStatus: upstoxTok || upstoxKey ? "saved_encrypted" : cur.upstoxLastStatus,
+    telegramBotTokenEnc: tgBot ? encryptSecret(tgBot) : cur.telegramBotTokenEnc,
+    telegramChatIdEnc: tgChat ? encryptSecret(tgChat) : cur.telegramChatIdEnc,
+    telegramBotTokenMasked: tgBot ? maskSecret(tgBot, 6, 4) : cur.telegramBotTokenMasked,
+    telegramChatIdMasked: tgChat ? `\u2022\u2022\u2022\u2022${tgChat.slice(-4)}` : cur.telegramChatIdMasked,
+    mssqlConnEnc: mssqlConn ? encryptSecret(mssqlConn) : cur.mssqlConnEnc,
+    updatedAt: /* @__PURE__ */ new Date()
+  }).where(eq5(userIntegrations.userId, userId));
+  await syncUserRuntimeFromDb(userId);
+  return getUserIntegrationsMasked(userId, role, replayUnlocked);
+}
+async function clearUserIntegration(userId, role, replayUnlocked, kind) {
+  await ensureUserIntegrationRow(userId);
+  const now = /* @__PURE__ */ new Date();
+  if (kind === "all") {
+    await db.update(userIntegrations).set({
+      upstoxAccessTokenEnc: "",
+      upstoxApiKeyEnc: "",
+      upstoxApiSecretEnc: "",
+      upstoxRedirectUri: "",
+      upstoxTokenMasked: "",
+      upstoxTokenExp: "",
+      upstoxUserId: "",
+      upstoxLastStatus: "not_configured",
+      telegramBotTokenEnc: "",
+      telegramChatIdEnc: "",
+      telegramBotTokenMasked: "",
+      telegramChatIdMasked: "",
+      mssqlConnEnc: "",
+      updatedAt: now
+    }).where(eq5(userIntegrations.userId, userId));
+  } else if (kind === "upstox") {
+    await db.update(userIntegrations).set({
+      upstoxAccessTokenEnc: "",
+      upstoxApiKeyEnc: "",
+      upstoxApiSecretEnc: "",
+      upstoxRedirectUri: "",
+      upstoxTokenMasked: "",
+      upstoxTokenExp: "",
+      upstoxUserId: "",
+      upstoxLastStatus: "not_configured",
+      updatedAt: now
+    }).where(eq5(userIntegrations.userId, userId));
+  } else if (kind === "telegram") {
+    await db.update(userIntegrations).set({
+      telegramBotTokenEnc: "",
+      telegramChatIdEnc: "",
+      telegramBotTokenMasked: "",
+      telegramChatIdMasked: "",
+      updatedAt: now
+    }).where(eq5(userIntegrations.userId, userId));
+  } else if (kind === "mssql") {
+    await db.update(userIntegrations).set({ mssqlConnEnc: "", updatedAt: now }).where(eq5(userIntegrations.userId, userId));
+  }
+  await syncUserRuntimeFromDb(userId);
+  return getUserIntegrationsMasked(userId, role, replayUnlocked);
+}
+async function listUsersForOwner() {
+  const rows = await db.select().from(users).orderBy(asc3(users.id));
+  return Promise.all(rows.map((r) => toPublicUser(r)));
+}
 
 // server/controllers/http.ts
 var asyncRoute = (fn) => (req, res) => {
@@ -3904,6 +4274,9 @@ var AuthBll = class {
   }
   async removeUserIntegration(userId, role, replayUnlocked, kind) {
     return clearUserIntegration(userId, role, replayUnlocked, kind);
+  }
+  async removeAllUserIntegrations(userId, role, replayUnlocked) {
+    return clearUserIntegration(userId, role, replayUnlocked, "all");
   }
 };
 var authBll = new AuthBll();
@@ -4005,6 +4378,10 @@ var AuthController = class {
       return;
     }
     res.json(await authBll.removeUserIntegration(u.id, u.role, u.replay_unlocked, kind));
+  }
+  async deleteAllIntegrations(req, res) {
+    const u = req.authUser;
+    res.json(await authBll.removeAllUserIntegrations(u.id, u.role, u.replay_unlocked));
   }
 };
 var authController = new AuthController();
@@ -4122,12 +4499,7 @@ var SystemBll = class {
     };
   }
   async getSystemDefaults(u) {
-    const isOwner = u.role === "owner" /* OWNER */;
-    const [integ, upstox, tg] = await Promise.all([
-      getUserIntegrationsMasked(u.id, u.role, u.replay_unlocked),
-      isOwner ? getUpstoxStatus() : Promise.resolve(null),
-      isOwner ? getTelegramStatus() : Promise.resolve(null)
-    ]);
+    const integ = await getUserIntegrationsMasked(u.id, u.role, u.replay_unlocked);
     const dbPath = getDbDisplayPath();
     return {
       paper_trading_only: PAPER_TRADING_ONLY,
@@ -4141,25 +4513,22 @@ var SystemBll = class {
         { key: "PAPER_TRADING_ONLY", value: "true", source: "locked", note: "Hard-locked safety guardrail \u2014 live broker orders disabled" }
       ],
       secrets: [
-        { key: "UPSTOX_ACCESS_TOKEN", configured: isOwner ? Boolean(process.env.UPSTOX_ACCESS_TOKEN || upstox?.has_token) : integ.has_upstox_token, required: false, note: "Use Upstox v3 Auto-Generate or save your own encrypted token in Integrations" },
-        { key: "TELEGRAM_BOT_TOKEN", configured: isOwner ? Boolean(process.env.TELEGRAM_BOT_TOKEN || tg?.has_bot_token) : integ.has_telegram, required: false, note: "Enables outbound alerts & two-way bot commands" },
-        { key: "TELEGRAM_CHAT_ID", configured: isOwner ? Boolean(process.env.TELEGRAM_CHAT_ID || tg?.configured) : integ.has_telegram, required: false, note: "Owner Telegram chat ID authorized for commands" },
-        { key: "MSSQL_CONNECTION_STRING", configured: isOwner ? Boolean(process.env.MSSQL_CONNECTION_STRING || integ.has_mssql) : integ.has_mssql, required: true, note: "Primary Microsoft SQL Server connection string (uses in-memory fallback if unreachable)" }
+        { key: "UPSTOX_ACCESS_TOKEN", configured: integ.has_upstox_token, required: false, note: "Save your own encrypted Upstox token or generate via OAuth in Integrations" },
+        { key: "TELEGRAM_BOT_TOKEN", configured: integ.has_telegram, required: false, note: "Save your own encrypted Telegram bot token in Integrations" },
+        { key: "TELEGRAM_CHAT_ID", configured: integ.has_telegram, required: false, note: "Your Telegram chat ID authorized for alerts & commands" },
+        { key: "MSSQL_CONNECTION_STRING", configured: Boolean(process.env.MSSQL_CONNECTION_STRING || integ.has_mssql), required: true, note: "Primary Microsoft SQL Server connection string (uses in-memory fallback if unreachable)" }
       ]
     };
   }
   async getOverview(u) {
-    const isOwner = u.role === "owner" /* OWNER */;
-    const [cfg, stats, positions, recentDecisions, allTrades, customStratRows, integ, ownerUpstox, ownerTg] = await Promise.all([
+    const [cfg, stats, positions, recentDecisions, allTrades, customStratRows, integ] = await Promise.all([
       tradingDal.getRiskConfig(u.id),
       getTodayNetStats(u.id),
       tradingDal.listPositionsByUser(u.id),
       tradingDal.listDecisionsByUser(u.id, 20),
       tradingDal.listTradeModeSummaries(u.id),
       tradingDal.listCustomStrategies(u.id),
-      isOwner ? Promise.resolve(null) : getUserIntegrationsMasked(u.id, u.role, u.replay_unlocked),
-      isOwner ? getUpstoxStatus() : Promise.resolve(null),
-      isOwner ? getTelegramStatus() : Promise.resolve(null)
+      getUserIntegrationsMasked(u.id, u.role, u.replay_unlocked)
     ]);
     const computeModeSummary = (targetMode) => {
       const modeTrades = allTrades.filter((t) => (t.mode === "live" /* LIVE */ ? "live" /* LIVE */ : "replay" /* REPLAY */) === targetMode);
@@ -4182,7 +4551,7 @@ var SystemBll = class {
         win_rate: modeTrades.length ? Math.round(wins / modeTrades.length * 1e3) / 10 : 0
       };
     };
-    const upstoxSummary = isOwner ? ownerUpstox : {
+    const upstoxSummary = {
       paper_trading_only: true,
       has_token: integ.has_upstox_token,
       token_masked: integ.upstox_token_masked,
@@ -4219,7 +4588,7 @@ var SystemBll = class {
       recent_decisions: recentDecisions,
       upstox: upstoxSummary,
       live_feed: getLiveFeedStatus(),
-      telegram: isOwner ? { configured: ownerTg.configured, polling_active: ownerTg.polling_active } : { configured: integ.has_telegram, polling_active: false },
+      telegram: { configured: integ.has_telegram, polling_active: false },
       custom_strategies: customStratRows.map((cs) => ({
         id: cs.id,
         name: cs.name,
@@ -4989,12 +5358,52 @@ function serializeCustomStrategy(row) {
     updated_at: row.updatedAt instanceof Date ? row.updatedAt.toISOString() : String(row.updatedAt)
   };
 }
-function resolveSimulationCandles(symbolRaw, opts) {
+async function resolveSimulationCandles(symbolRaw, opts) {
   const inst = findInstrument(symbolRaw || "RELIANCE") || NSE_UNIVERSE[0];
   const replay = getReplayState();
   const activeWin = getReplayWindow();
   const hasWindowOverride = opts.market_days !== void 0 && opts.market_days !== null && opts.market_days !== "" || Boolean(opts.start_date) || Boolean(opts.end_date);
   const scenario = opts.scenario || replay.scenario;
+  const winInput = {
+    market_days: opts.market_days,
+    start_date: opts.start_date,
+    end_date: opts.end_date,
+    fallback_days: activeWin.market_days,
+    fallback_end_date: activeWin.end_date
+  };
+  const resolved = await fetchUpstoxTradingDates(winInput);
+  let win = resolved.window;
+  let calendarSource = resolved.calendar_source;
+  if (hasActiveUpstoxToken()) {
+    const upstoxCandles = await fetchUpstoxHistorical5mCandles(
+      inst.instrument_key,
+      win.start_date,
+      win.end_date
+    );
+    if (upstoxCandles && upstoxCandles.length >= 10) {
+      const actualDates = Array.from(
+        new Set(upstoxCandles.map((c) => c.date).filter(Boolean))
+      ).sort();
+      if (actualDates.length > 0) {
+        win = resolveMarketWindow({ resolved_dates: actualDates });
+      }
+      return {
+        symbol: inst.symbol,
+        candles: upstoxCandles,
+        market_window: {
+          start_date: win.start_date,
+          end_date: win.end_date,
+          market_days: win.market_days,
+          dates: win.dates,
+          label: win.label,
+          scenario,
+          data_source: "upstox_live",
+          calendar_source: "upstox_historical",
+          bars: upstoxCandles.length
+        }
+      };
+    }
+  }
   if (!opts.scenario && !hasWindowOverride && replay.data_source === "upstox_live") {
     const liveCandles = getFullCandles(inst.symbol);
     return {
@@ -5008,18 +5417,11 @@ function resolveSimulationCandles(symbolRaw, opts) {
         label: replay.window_label,
         scenario,
         data_source: "upstox_live",
+        calendar_source: replay.calendar_source || calendarSource,
         bars: liveCandles.length
       }
     };
   }
-  const winInput = {
-    market_days: opts.market_days,
-    start_date: opts.start_date,
-    end_date: opts.end_date,
-    fallback_days: activeWin.market_days,
-    fallback_end_date: activeWin.end_date
-  };
-  const win = resolveMarketWindow(winInput);
   const candles = generateMultiDayCandles(inst, scenario, win);
   return {
     symbol: inst.symbol,
@@ -5032,6 +5434,7 @@ function resolveSimulationCandles(symbolRaw, opts) {
       label: win.label,
       scenario,
       data_source: "replay_snapshot",
+      calendar_source: calendarSource,
       bars: candles.length
     }
   };
@@ -5182,7 +5585,7 @@ var StrategyBll = class {
     return { config: updatedCfg, executed, stats: await getTodayNetStats(userId) };
   }
   async runBacktest(userId, symbolRaw, scenario, params, windowInput) {
-    const sim = resolveSimulationCandles(symbolRaw, {
+    const sim = await resolveSimulationCandles(symbolRaw, {
       scenario,
       market_days: windowInput?.market_days ?? params.market_days,
       start_date: windowInput?.start_date ?? params.start_date,
@@ -5203,7 +5606,7 @@ var StrategyBll = class {
     return { symbol: sim.symbol, market_window: sim.market_window, ...result };
   }
   async runOptimize(userId, b) {
-    const sim = resolveSimulationCandles(String(b.symbol || "RELIANCE"), {
+    const sim = await resolveSimulationCandles(String(b.symbol || "RELIANCE"), {
       scenario: b.scenario,
       market_days: b.market_days,
       start_date: b.start_date,
@@ -5263,7 +5666,7 @@ var StrategyBll = class {
     if (!findInstrument(symbol)) {
       throw new Error(`Unknown symbol: ${symbol}`);
     }
-    const sim = resolveSimulationCandles(symbol, {
+    const sim = await resolveSimulationCandles(symbol, {
       scenario: b.scenario,
       market_days: b.market_days,
       start_date: b.start_date,
@@ -5346,7 +5749,7 @@ var StrategyBll = class {
     if (!existing) return { status: 404, body: { error: "Custom strategy not found." } };
     const symbol = String(b.symbol || existing.symbolDefault || "RELIANCE").toUpperCase();
     if (!findInstrument(symbol)) return { status: 400, body: { error: `Unknown symbol: ${symbol}` } };
-    const sim = resolveSimulationCandles(symbol, {
+    const sim = await resolveSimulationCandles(symbol, {
       scenario: b.scenario,
       market_days: b.market_days,
       start_date: b.start_date,
@@ -5394,7 +5797,7 @@ var StrategyBll = class {
     };
   }
   async runStrategyArena(userId, b) {
-    const sim = resolveSimulationCandles(String(b.symbol || "RELIANCE"), {
+    const sim = await resolveSimulationCandles(String(b.symbol || "RELIANCE"), {
       scenario: b.scenario,
       market_days: b.market_days,
       start_date: b.start_date,
@@ -5751,13 +6154,12 @@ function csvCell(val) {
 }
 var WorkspaceBll = class {
   async getCoachReport(userId) {
-    const [cfg, stats, trades, runsCount, upstox, telegram] = await Promise.all([
+    const [cfg, stats, trades, runsCount, integ] = await Promise.all([
       tradingDal.getRiskConfig(userId),
       getTodayNetStats(userId),
       tradingDal.listTradesByUser(userId, void 0, true),
       tradingDal.countStrategyRunsByUser(userId),
-      getUpstoxStatus(),
-      getTelegramStatus()
+      getUserIntegrationsMasked(userId, "user", false)
     ]);
     const totalTrades = trades.length;
     const ruleExits = trades.filter(
@@ -5829,8 +6231,8 @@ var WorkspaceBll = class {
       { id: "trades", label: "Complete 5+ paper trades with exact NSE fees", done: totalTrades >= 5, detail: `${totalTrades} / 5 trades` },
       { id: "positive", label: "Achieve positive cumulative Net P&L after fees", done: totalTrades > 0 && stats.realized_net > 0, detail: `\u20B9${stats.realized_net.toFixed(2)} net` },
       { id: "guards", label: "Enable Trailing SL, Regime Filter & Daily Goal Lock", done: cfg.trailing_stop_enabled && cfg.regime_filter_enabled && cfg.daily_goal_lock_enabled, detail: "Risk automation" },
-      { id: "upstox", label: "Verify active Upstox market-data token", done: upstox.has_token && !upstox.token_expired, detail: upstox.has_token ? upstox.token_expired ? "Token expired" : "Connected" : "Not configured" },
-      { id: "telegram", label: "Configure Telegram alerts & two-way commands", done: telegram.configured, detail: telegram.configured ? "Configured" : "Not configured" }
+      { id: "upstox", label: "Verify active Upstox market-data token", done: integ.has_upstox_token && !integ.upstox_token_expired, detail: integ.has_upstox_token ? integ.upstox_token_expired ? "Token expired" : "Connected" : "Not configured" },
+      { id: "telegram", label: "Configure Telegram alerts & two-way commands", done: integ.has_telegram, detail: integ.has_telegram ? "Configured" : "Not configured" }
     ];
     return {
       discipline_score: discipline,
@@ -5843,10 +6245,10 @@ var WorkspaceBll = class {
       notes,
       checklist,
       env_check: {
-        upstox_access_token_set: Boolean(process.env.UPSTOX_ACCESS_TOKEN),
-        telegram_bot_token_set: Boolean(process.env.TELEGRAM_BOT_TOKEN),
-        telegram_chat_id_set: Boolean(process.env.TELEGRAM_CHAT_ID),
-        mssql_connection_string_set: Boolean(process.env.MSSQL_CONNECTION_STRING),
+        upstox_access_token_set: integ.has_upstox_token,
+        telegram_bot_token_set: integ.has_telegram,
+        telegram_chat_id_set: integ.has_telegram,
+        mssql_connection_string_set: Boolean(process.env.MSSQL_CONNECTION_STRING || integ.has_mssql),
         paper_trading_only: PAPER_TRADING_ONLY
       }
     };
@@ -6453,9 +6855,6 @@ var IntegrationsBll = class {
     return authorizeUpstoxWsFeedV3();
   }
   async getUpstoxStatusForUser(u) {
-    if (u.role === "owner" /* OWNER */) {
-      return getUpstoxStatus();
-    }
     const integ = await getUserIntegrationsMasked(u.id, u.role, u.replay_unlocked);
     return {
       paper_trading_only: true,
@@ -6519,22 +6918,33 @@ var IntegrationsBll = class {
     }
     return { status: "success", accepted };
   }
-  async syncLiveUpstoxMarket(userId) {
-    return refreshLiveUpstoxMarketData(userId);
+  async syncLiveUpstoxMarket(userId, windowInput) {
+    return refreshLiveUpstoxMarketData(userId, windowInput);
+  }
+  async getTradingDays(windowInput) {
+    const { window, calendar_source } = await fetchUpstoxTradingDates(windowInput);
+    const cal = getUpstoxCalendarInfo();
+    return {
+      ...window,
+      calendar_source,
+      holidays_synced: cal.synced,
+      holidays_synced_at: cal.synced_at
+    };
   }
   async getTelegramStatusForUser(u) {
-    if (u.role !== "owner" /* OWNER */) {
-      return {
-        configured: false,
-        has_bot_token: false,
-        bot_token_masked: "",
-        chat_id_masked: "",
-        polling_active: false,
-        last_update_id: 0,
-        logs: []
-      };
-    }
-    return getTelegramStatus();
+    const [integ, rt] = await Promise.all([
+      getUserIntegrationsMasked(u.id, u.role, u.replay_unlocked),
+      getTelegramStatus()
+    ]);
+    return {
+      configured: integ.has_telegram,
+      has_bot_token: integ.has_telegram,
+      bot_token_masked: integ.telegram_bot_token_masked,
+      chat_id_masked: integ.telegram_chat_id_masked,
+      polling_active: integ.has_telegram && rt.polling_active,
+      last_update_id: integ.has_telegram ? rt.last_update_id : 0,
+      logs: integ.has_telegram ? rt.logs : []
+    };
   }
   async updateTelegram(botToken, chatId) {
     return updateTelegramConfig(botToken, chatId);
@@ -6612,7 +7022,21 @@ var IntegrationsController = class {
   }
   async syncUpstoxMarket(req, res) {
     const uid = req.authUser.id;
-    res.json(await integrationsBll.syncLiveUpstoxMarket(uid));
+    const windowInput = {
+      market_days: req.body?.market_days,
+      start_date: req.body?.start_date,
+      end_date: req.body?.end_date
+    };
+    res.json(await integrationsBll.syncLiveUpstoxMarket(uid, windowInput));
+  }
+  async upstoxTradingDays(req, res) {
+    res.json(
+      await integrationsBll.getTradingDays({
+        market_days: req.query?.days,
+        start_date: req.query?.from,
+        end_date: req.query?.to
+      })
+    );
   }
   async telegramStatus(req, res) {
     const u = req.authUser;
@@ -6665,6 +7089,7 @@ function createApiRouter() {
   router.get("/auth/users", requireOwner, asyncRoute((req, res) => authController.listUsers(req, res)));
   router.get("/user/integrations", asyncRoute((req, res) => authController.getIntegrations(req, res)));
   router.put("/user/integrations", asyncRoute((req, res) => authController.updateIntegrations(req, res)));
+  router.delete("/user/integrations", asyncRoute((req, res) => authController.deleteAllIntegrations(req, res)));
   router.delete("/user/integrations/:kind", asyncRoute((req, res) => authController.deleteIntegration(req, res)));
   router.get("/system/defaults", asyncRoute((req, res) => systemController.defaults(req, res)));
   router.get("/stream", (req, res) => systemController.stream(req, res));
@@ -6733,16 +7158,17 @@ function createApiRouter() {
   router.post("/routines/reset", asyncRoute((req, res) => workspaceController.resetRoutines(req, res)));
   router.get("/upstox/ws-authorize", asyncRoute((req, res) => integrationsController.authorizeUpstoxWs(req, res)));
   router.get("/upstox/status", asyncRoute((req, res) => integrationsController.upstoxStatus(req, res)));
-  router.post("/upstox/config", requireOwner, asyncRoute((req, res) => integrationsController.upstoxConfig(req, res)));
-  router.post("/upstox/verify", requireOwner, asyncRoute((req, res) => integrationsController.verifyUpstox(req, res)));
-  router.post("/upstox/oauth-url", requireOwner, asyncRoute((req, res) => integrationsController.upstoxOAuthUrl(req, res)));
-  router.post("/upstox/exchange-code", requireOwner, asyncRoute((req, res) => integrationsController.exchangeUpstoxCode(req, res)));
-  router.post("/upstox/request-token-v3", requireOwner, asyncRoute((req, res) => integrationsController.requestUpstoxTokenV3(req, res)));
+  router.post("/upstox/config", asyncRoute((req, res) => integrationsController.upstoxConfig(req, res)));
+  router.post("/upstox/verify", asyncRoute((req, res) => integrationsController.verifyUpstox(req, res)));
+  router.post("/upstox/oauth-url", asyncRoute((req, res) => integrationsController.upstoxOAuthUrl(req, res)));
+  router.post("/upstox/exchange-code", asyncRoute((req, res) => integrationsController.exchangeUpstoxCode(req, res)));
+  router.post("/upstox/request-token-v3", asyncRoute((req, res) => integrationsController.requestUpstoxTokenV3(req, res)));
   router.post("/upstox/sync-market", asyncRoute((req, res) => integrationsController.syncUpstoxMarket(req, res)));
+  router.get("/upstox/trading-days", asyncRoute((req, res) => integrationsController.upstoxTradingDays(req, res)));
   router.get("/telegram/status", asyncRoute((req, res) => integrationsController.telegramStatus(req, res)));
-  router.post("/telegram/config", requireOwner, asyncRoute((req, res) => integrationsController.telegramConfig(req, res)));
-  router.post("/telegram/test", requireOwner, asyncRoute((req, res) => integrationsController.telegramTest(req, res)));
-  router.post("/telegram/polling", requireOwner, asyncRoute((req, res) => integrationsController.telegramPolling(req, res)));
+  router.post("/telegram/config", asyncRoute((req, res) => integrationsController.telegramConfig(req, res)));
+  router.post("/telegram/test", asyncRoute((req, res) => integrationsController.telegramTest(req, res)));
+  router.post("/telegram/polling", asyncRoute((req, res) => integrationsController.telegramPolling(req, res)));
   router.post("/telegram/simulate-cmd", asyncRoute((req, res) => integrationsController.telegramSimulate(req, res)));
   return router;
 }
@@ -6759,7 +7185,9 @@ app.use("/api", (_req, res) => {
 async function bootstrap() {
   const PORT = Number(process.env.PORT || 3e3);
   const isProd = process.env.NODE_ENV === "production";
-  initDatabase().then(() => syncOwnerRuntimeFromDbOrEnv()).catch((err) => console.error("Deferred PostgreSQL initialization warning:", err));
+  initDatabase().catch((err) => console.error("Deferred MSSQL initialization warning:", err));
+  refreshReplayCalendarWindow().catch(() => {
+  });
   if (!isProd) {
     const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({

@@ -17,7 +17,13 @@ import {
 } from './instruments.ts';
 import { runPythonJson } from './pythonRunner.ts';
 import { sendTelegramAlert } from './telegramService.ts';
-import { fetchUpstoxIntradayCandles, fetchUpstoxLiveLtps } from './upstoxService.ts';
+import {
+  fetchUpstoxHistorical5mCandles,
+  fetchUpstoxIntradayCandles,
+  fetchUpstoxLiveLtps,
+  fetchUpstoxTradingDates,
+  hasActiveUpstoxToken,
+} from './upstoxService.ts';
 
 export const PAPER_TRADING_ONLY = true;
 
@@ -42,6 +48,7 @@ export function broadcast(event: string, payload: unknown) {
 // Replay engine state
 let replayScenario: ReplayScenario = 'trending_bull';
 let replayWindow: MarketWindow = resolveMarketWindow({ market_days: 1 });
+let replayCalendarSource: 'upstox_historical' | 'upstox_holidays' | 'weekday_fallback' = 'weekday_fallback';
 let replayCursor = 24;
 let replayPlaying = false;
 let replaySpeed = 4;
@@ -83,6 +90,17 @@ function rebuildReplayCache(scenario: ReplayScenario, window?: MarketWindow) {
   }
   sessionCandlesCache = next;
   dataSourceLabel = 'replay_snapshot';
+}
+
+export async function refreshReplayCalendarWindow(): Promise<void> {
+  const { window, calendar_source } = await fetchUpstoxTradingDates({
+    market_days: replayWindow.market_days,
+  });
+  replayCalendarSource = calendar_source;
+  if (dataSourceLabel === 'replay_snapshot') {
+    rebuildReplayCache(replayScenario, window);
+    broadcast('replay_tick', getReplayState());
+  }
 }
 
 // Initialize initial replay session cache immediately
@@ -128,20 +146,20 @@ export function getReplayState() {
   const visibleLen = totalBars > 0 ? Math.min(totalBars, Math.max(1, replayCursor)) : 0;
   const currentBar = sample[visibleLen - 1] || sample[0];
   const isLive = dataSourceLabel === 'upstox_live';
-  const liveToday = getIstTodayString();
-  const activeStart = isLive ? liveToday : replayWindow.start_date;
-  const activeEnd = isLive ? liveToday : replayWindow.end_date;
-  const activeDays = isLive ? 1 : replayWindow.market_days;
-  const activeDates = isLive ? [liveToday] : replayWindow.dates;
-  const currentDate = isLive ? liveToday : (currentBar?.date || replayWindow.end_date || getLatestMarketDay());
+  const activeStart = replayWindow.start_date;
+  const activeEnd = replayWindow.end_date;
+  const activeDays = replayWindow.market_days;
+  const activeDates = replayWindow.dates;
+  const currentDate = currentBar?.date || activeEnd || getLatestMarketDay();
   const rawTime = currentBar?.time || '09:15';
   const windowLabel = isLive
-    ? `${liveToday} (Live IST Session)`
+    ? `${replayWindow.label} · Upstox`
     : replayWindow.label;
 
   return {
     scenario: replayScenario,
     data_source: dataSourceLabel,
+    calendar_source: replayCalendarSource,
     cursor: visibleLen,
     total_bars: totalBars,
     current_time: rawTime,
@@ -169,15 +187,27 @@ export async function loadReplayScenario(
     (windowInput.market_days !== undefined && windowInput.market_days !== null && windowInput.market_days !== '' ||
       Boolean(windowInput.start_date) ||
       Boolean(windowInput.end_date));
-  const nextWindow = hasExplicitWindow
-    ? resolveMarketWindow({
-        market_days: windowInput?.market_days,
-        start_date: windowInput?.start_date,
-        end_date: windowInput?.end_date,
-        fallback_days: replayWindow.market_days,
-        fallback_end_date: replayWindow.end_date,
-      })
-    : replayWindow;
+
+  let nextWindow = replayWindow;
+  if (hasExplicitWindow) {
+    const resolved = await fetchUpstoxTradingDates({
+      market_days: windowInput?.market_days,
+      start_date: windowInput?.start_date,
+      end_date: windowInput?.end_date,
+      fallback_days: replayWindow.market_days,
+      fallback_end_date: replayWindow.end_date,
+    });
+    nextWindow = resolved.window;
+    replayCalendarSource = resolved.calendar_source;
+  } else if (replayCalendarSource === 'weekday_fallback') {
+    const resolved = await fetchUpstoxTradingDates({
+      market_days: replayWindow.market_days,
+      fallback_days: replayWindow.market_days,
+    });
+    nextWindow = resolved.window;
+    replayCalendarSource = resolved.calendar_source;
+  }
+
   rebuildReplayCache(scenario, nextWindow);
   const totalBars = (sessionCandlesCache[NSE_UNIVERSE[0].symbol] || []).length || 72;
   replayCursor = Math.max(8, Math.min(totalBars, startCursor));
@@ -185,7 +215,7 @@ export async function loadReplayScenario(
     'REPLAY_LOADED',
     '',
     null,
-    `Loaded ${scenario.replace('_', ' ')} (${nextWindow.label}) at bar ${replayCursor}/${totalBars}.`,
+    `Loaded ${scenario.replace('_', ' ')} (${nextWindow.label} · ${replayCalendarSource}) at bar ${replayCursor}/${totalBars}.`,
     'replay',
     userId
   );
@@ -194,31 +224,87 @@ export async function loadReplayScenario(
   return state;
 }
 
-export async function refreshLiveUpstoxMarketData(userId?: number): Promise<{ usedLive: boolean; message: string }> {
-  const ltps = await fetchUpstoxLiveLtps();
-  if (!ltps) {
+export async function refreshLiveUpstoxMarketData(
+  userId?: number,
+  windowInput?: MarketWindowInput
+): Promise<{ usedLive: boolean; message: string; state?: ReturnType<typeof getReplayState> }> {
+  if (!hasActiveUpstoxToken()) {
     return {
       usedLive: false,
-      message: 'Upstox token expired or unavailable. Continuing on clearly labeled Replay Snapshot.',
+      message: 'Upstox token expired or unavailable. Continuing on Replay Snapshot (save token in Integrations).',
     };
   }
+
+  const hasWindowArgs = Boolean(
+    windowInput &&
+      ((windowInput.market_days !== undefined && windowInput.market_days !== null && windowInput.market_days !== '') ||
+        windowInput.start_date ||
+        windowInput.end_date)
+  );
+  const resolved = await fetchUpstoxTradingDates(
+    hasWindowArgs
+      ? { ...windowInput, fallback_days: replayWindow.market_days }
+      : {
+          market_days: replayWindow.market_days,
+          start_date: replayWindow.start_date,
+          end_date: replayWindow.end_date,
+        }
+  );
+  replayWindow = resolved.window;
+  replayCalendarSource = resolved.calendar_source;
+
+  const ltps = await fetchUpstoxLiveLtps();
   let loaded = 0;
-  for (const inst of NSE_UNIVERSE) {
-    const candles = await fetchUpstoxIntradayCandles(inst.instrument_key);
-    if (candles && candles.length >= 6) {
-      sessionCandlesCache[inst.symbol] = candles;
-      loaded += 1;
-    } else if (ltps[inst.symbol]) {
-      const existing = sessionCandlesCache[inst.symbol] || generateSessionCandles(inst, replayScenario);
-      const last = existing[existing.length - 1];
-      if (last) {
-        last.close = ltps[inst.symbol];
-        last.high = Math.max(last.high, ltps[inst.symbol]);
-        last.low = Math.min(last.low, ltps[inst.symbol]);
-      }
-      sessionCandlesCache[inst.symbol] = existing;
-    }
+  const batchSize = 6;
+  for (let i = 0; i < NSE_UNIVERSE.length; i += batchSize) {
+    const batch = NSE_UNIVERSE.slice(i, i + batchSize);
+    await Promise.all(
+      batch.map(async (inst) => {
+        const hist = await fetchUpstoxHistorical5mCandles(
+          inst.instrument_key,
+          replayWindow.start_date,
+          replayWindow.end_date
+        );
+        if (hist && hist.length >= 2) {
+          sessionCandlesCache[inst.symbol] = hist;
+          loaded += 1;
+          return;
+        }
+        const intra = await fetchUpstoxIntradayCandles(inst.instrument_key);
+        if (intra && intra.length >= 2) {
+          sessionCandlesCache[inst.symbol] = intra;
+          loaded += 1;
+          return;
+        }
+        if (ltps?.[inst.symbol]) {
+          const existing = sessionCandlesCache[inst.symbol] || generateSessionCandles(inst, replayScenario, replayWindow.end_date);
+          const last = existing[existing.length - 1];
+          if (last) {
+            last.close = ltps[inst.symbol];
+            last.high = Math.max(last.high, ltps[inst.symbol]);
+            last.low = Math.min(last.low, ltps[inst.symbol]);
+          }
+          sessionCandlesCache[inst.symbol] = existing;
+        }
+      })
+    );
   }
+
+  if (loaded === 0 && !ltps) {
+    return {
+      usedLive: false,
+      message: 'Upstox returned no candles/quotes for this date range. Continuing on Replay Snapshot.',
+    };
+  }
+
+  const sampleDates = Array.from(
+    new Set((sessionCandlesCache[NSE_UNIVERSE[0].symbol] || []).map((c) => c.date).filter(Boolean) as string[])
+  ).sort();
+  if (sampleDates.length > 0) {
+    replayWindow = resolveMarketWindow({ resolved_dates: sampleDates });
+    replayCalendarSource = 'upstox_historical';
+  }
+
   dataSourceLabel = 'upstox_live';
   replayCursor = Math.max(...Object.values(sessionCandlesCache).map((c) => c.length));
   await evaluatePriceAlerts();
@@ -226,12 +312,13 @@ export async function refreshLiveUpstoxMarketData(userId?: number): Promise<{ us
     'LIVE_SYNC',
     '',
     null,
-    `Synced read-only Upstox live quotes (${loaded} intraday candle series).`,
+    `Synced Upstox historical/live 5m candles (${loaded}/${NSE_UNIVERSE.length} stocks · ${replayWindow.label}).`,
     'live',
     userId
   );
-  broadcast('market_sync', { data_source: 'upstox_live', loaded });
-  return { usedLive: true, message: `Synced live read-only quotes from Upstox (${loaded} full candle series).` };
+  const state = getReplayState();
+  broadcast('market_sync', { data_source: 'upstox_live', loaded, state });
+  return { usedLive: true, message: `Synced ${loaded} NSE stocks from Upstox (${replayWindow.label}).`, state };
 }
 
 function applyLiveLtpMap(ltps: Record<string, number>) {

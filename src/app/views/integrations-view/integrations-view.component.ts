@@ -68,6 +68,8 @@ export class IntegrationsViewComponent implements OnInit, OnChanges {
   myTgChat = '';
   myMssql = '';
   savingVault = false;
+  deletingAll = false;
+  confirmingClearAll = false;
 
   authCode = '';
   oauthUrl = '';
@@ -76,6 +78,11 @@ export class IntegrationsViewComponent implements OnInit, OnChanges {
 
   get isOwner(): boolean {
     return this.authUser?.role === 'owner';
+  }
+
+  get hasAnySavedIntegration(): boolean {
+    const mi = this.myInteg;
+    return Boolean(mi && (mi.upstox_source === 'db' || mi.telegram_source === 'db' || mi.mssql_source === 'db'));
   }
 
   ngOnInit(): void {
@@ -155,6 +162,34 @@ export class IntegrationsViewComponent implements OnInit, OnChanges {
       this.toast.emit({ msg: `Cleared saved ${kind.toUpperCase()} credentials from your account.` });
     } catch (err) {
       this.toast.emit({ msg: (err as Error).message, isError: true });
+    }
+  }
+
+  async clearAllVault(): Promise<void> {
+    this.deletingAll = true;
+    try {
+      const updated = await this.api.request<UserIntegrationsMasked>('/api/user/integrations', {
+        method: 'DELETE',
+      });
+      this.myInteg = updated;
+      this.myUpstoxToken = '';
+      this.myUpstoxKey = '';
+      this.myUpstoxSecret = '';
+      this.myUpstoxRedirect = '';
+      this.myTgBot = '';
+      this.myTgChat = '';
+      this.myMssql = '';
+      this.oauthUrl = '';
+      this.authCode = '';
+      this.confirmingClearAll = false;
+      await this.loadStatuses();
+      this.userRefresh.emit();
+      this.refresh.emit();
+      this.toast.emit({ msg: 'Deleted all saved integrations from your account.' });
+    } catch (err) {
+      this.toast.emit({ msg: (err as Error).message, isError: true });
+    } finally {
+      this.deletingAll = false;
     }
   }
 
@@ -285,7 +320,6 @@ export class IntegrationsViewComponent implements OnInit, OnChanges {
 
   sourceLabel(src?: 'db' | 'owner_env' | 'none'): string {
     if (src === 'db') return 'Encrypted DB';
-    if (src === 'owner_env') return 'Server Env (Owner)';
     return 'Not Set';
   }
 

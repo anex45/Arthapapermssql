@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import { getUserIntegrationsMasked } from '../auth.ts';
 import { tradingDal } from '../dal/trading.dal.ts';
 import { workspaceDal } from '../dal/workspace.dal.ts';
 import { NSE_UNIVERSE, findInstrument } from '../instruments.ts';
@@ -12,8 +13,6 @@ import {
 } from '../paperEngine.ts';
 import { runPythonJson } from '../pythonRunner.ts';
 import { buildProjectSourceZip } from '../sourceArchive.ts';
-import { getTelegramStatus } from '../telegramService.ts';
-import { getUpstoxStatus } from '../upstoxService.ts';
 import {
   AlertCondition,
   ExitReason,
@@ -39,13 +38,12 @@ function csvCell(val: unknown): string {
 
 export class WorkspaceBll {
   async getCoachReport(userId: number) {
-    const [cfg, stats, trades, runsCount, upstox, telegram] = await Promise.all([
+    const [cfg, stats, trades, runsCount, integ] = await Promise.all([
       tradingDal.getRiskConfig(userId),
       getTodayNetStats(userId),
       tradingDal.listTradesByUser(userId, undefined, true),
       tradingDal.countStrategyRunsByUser(userId),
-      getUpstoxStatus(),
-      getTelegramStatus(),
+      getUserIntegrationsMasked(userId, 'user', false),
     ]);
 
     const totalTrades = trades.length;
@@ -124,8 +122,8 @@ export class WorkspaceBll {
       { id: 'trades', label: 'Complete 5+ paper trades with exact NSE fees', done: totalTrades >= 5, detail: `${totalTrades} / 5 trades` },
       { id: 'positive', label: 'Achieve positive cumulative Net P&L after fees', done: totalTrades > 0 && stats.realized_net > 0, detail: `₹${stats.realized_net.toFixed(2)} net` },
       { id: 'guards', label: 'Enable Trailing SL, Regime Filter & Daily Goal Lock', done: cfg.trailing_stop_enabled && cfg.regime_filter_enabled && cfg.daily_goal_lock_enabled, detail: 'Risk automation' },
-      { id: 'upstox', label: 'Verify active Upstox market-data token', done: upstox.has_token && !upstox.token_expired, detail: upstox.has_token ? (upstox.token_expired ? 'Token expired' : 'Connected') : 'Not configured' },
-      { id: 'telegram', label: 'Configure Telegram alerts & two-way commands', done: telegram.configured, detail: telegram.configured ? 'Configured' : 'Not configured' },
+      { id: 'upstox', label: 'Verify active Upstox market-data token', done: integ.has_upstox_token && !integ.upstox_token_expired, detail: integ.has_upstox_token ? (integ.upstox_token_expired ? 'Token expired' : 'Connected') : 'Not configured' },
+      { id: 'telegram', label: 'Configure Telegram alerts & two-way commands', done: integ.has_telegram, detail: integ.has_telegram ? 'Configured' : 'Not configured' },
     ];
 
     return {
@@ -139,10 +137,10 @@ export class WorkspaceBll {
       notes,
       checklist,
       env_check: {
-        upstox_access_token_set: Boolean(process.env.UPSTOX_ACCESS_TOKEN),
-        telegram_bot_token_set: Boolean(process.env.TELEGRAM_BOT_TOKEN),
-        telegram_chat_id_set: Boolean(process.env.TELEGRAM_CHAT_ID),
-        mssql_connection_string_set: Boolean(process.env.MSSQL_CONNECTION_STRING),
+        upstox_access_token_set: integ.has_upstox_token,
+        telegram_bot_token_set: integ.has_telegram,
+        telegram_chat_id_set: integ.has_telegram,
+        mssql_connection_string_set: Boolean(process.env.MSSQL_CONNECTION_STRING || integ.has_mssql),
         paper_trading_only: PAPER_TRADING_ONLY,
       },
     };

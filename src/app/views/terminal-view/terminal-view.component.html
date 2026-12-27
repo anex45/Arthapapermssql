@@ -18,7 +18,7 @@
 
         <select
           [ngModel]="replay.scenario"
-          (ngModelChange)="replayAction('/api/replay/load', { scenario: $event, market_days: marketDays, start_date: startDate || undefined, end_date: endDate || undefined, cursor: 24 }, 'Loaded replay session.')"
+          (ngModelChange)="reloadWindow($event, 24, 'Loaded replay session.')"
           class="rounded-lg border border-line bg-canvas px-3 py-1.5 text-xs text-ink focus:border-accent focus:outline-none"
         >
           @for (sc of scenarios; track sc.id) {
@@ -53,7 +53,7 @@
         </button>
         <button
           type="button"
-          (click)="replayAction('/api/replay/load', { scenario: replay.scenario, market_days: marketDays, start_date: startDate || undefined, end_date: endDate || undefined, cursor: 16 }, 'Replay reset to start of session.')"
+          (click)="reloadWindow(replay.scenario, 16, 'Replay reset to start of session.')"
           class="rounded-lg border border-line px-2.5 py-1.5 text-xs text-muted hover:bg-subtle hover:text-ink transition-colors"
           aria-label="Reset replay"
         >
@@ -83,7 +83,7 @@
 
     <div class="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2.5 text-xs">
       <div class="flex flex-wrap items-center gap-1.5">
-        <span class="text-[11px] text-muted mr-1">Market Days:</span>
+        <span class="text-[11px] text-muted mr-1">Trading Days:</span>
         @for (d of marketDayPresets; track d) {
           <button
             type="button"
@@ -101,7 +101,9 @@
           From
           <input
             type="date"
-            [(ngModel)]="startDate"
+            [ngModel]="startDate"
+            (ngModelChange)="onStartDateChange($event)"
+            [max]="endDate || todayDate"
             class="rounded-md border border-line bg-canvas px-2 py-1 font-mono text-[11px] text-ink"
           />
         </label>
@@ -109,16 +111,36 @@
           To
           <input
             type="date"
-            [(ngModel)]="endDate"
+            [ngModel]="endDate"
+            (ngModelChange)="onEndDateChange($event)"
+            [min]="startDate || undefined"
+            [max]="todayDate"
             class="rounded-md border border-line bg-canvas px-2 py-1 font-mono text-[11px] text-ink"
           />
         </label>
+        @if (startDate || endDate) {
+          <button
+            type="button"
+            (click)="clearDates()"
+            class="rounded-md border border-line px-2 py-1 text-[11px] text-muted hover:bg-subtle hover:text-ink transition-colors"
+          >
+            Clear
+          </button>
+        }
         <button
           type="button"
           (click)="applyDateRange()"
           class="rounded-md border border-line bg-subtle px-2.5 py-1 text-[11px] font-medium text-ink hover:bg-line transition-colors"
         >
           Apply Range
+        </button>
+        <button
+          type="button"
+          [disabled]="syncingUpstox"
+          (click)="syncUpstoxRange()"
+          class="rounded-md border border-accent/40 bg-accent/10 px-2.5 py-1 text-[11px] font-medium text-accent hover:bg-accent/15 disabled:opacity-60 transition-colors"
+        >
+          {{ syncingUpstox ? 'Syncing…' : 'Fetch Upstox' }}
         </button>
       </div>
     </div>
@@ -132,7 +154,7 @@
             {{ symbol }} <span class="ml-2 font-mono text-base tabular-nums">{{ ltp | inr }}</span>
           </h2>
           <p class="text-xs text-muted">
-            {{ replay.data_source === 'upstox_live' ? 'Upstox Live 5m Intraday Feed' : 'Simulated Historical Replay (5m · weekdays only)' }}
+            {{ replay.data_source === 'upstox_live' ? 'Upstox Live &amp; Historical 5m' : 'Simulated Replay (5m · ' + calendarSourceLabel + ')' }}
             · <span class="font-mono text-ink/80">{{ replay.window_label || replay.session_date }}</span>
             · Strictly simulated fills
           </p>

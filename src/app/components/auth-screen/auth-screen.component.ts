@@ -104,7 +104,7 @@ export class AuthScreenComponent implements OnChanges, OnDestroy {
   }
 
   get canRegister(): boolean {
-    return this.firstRun;
+    return true;
   }
 
   ngOnChanges(changes: SimpleChanges): void {
@@ -126,7 +126,6 @@ export class AuthScreenComponent implements OnChanges, OnDestroy {
   }
 
   switchMode(next: 'login' | 'register'): void {
-    if (next === 'register' && !this.canRegister) return;
     this.mode = next;
     this.error = '';
   }

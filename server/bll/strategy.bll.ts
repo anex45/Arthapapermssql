@@ -23,6 +23,11 @@ import {
 } from '../paperEngine.ts';
 import { runPythonJson } from '../pythonRunner.ts';
 import { sendTelegramAlert } from '../telegramService.ts';
+import {
+  fetchUpstoxHistorical5mCandles,
+  fetchUpstoxTradingDates,
+  hasActiveUpstoxToken,
+} from '../upstoxService.ts';
 import { RiskTier, TradeDirection, TradeMode } from '../../shared/enums.ts';
 
 const BUILTIN_PYTHON_SCRIPTS: Array<{
@@ -127,7 +132,7 @@ function serializeCustomStrategy(row: NonNullable<Awaited<ReturnType<typeof trad
   };
 }
 
-function resolveSimulationCandles(
+async function resolveSimulationCandles(
   symbolRaw: string,
   opts: {
     scenario?: ReplayScenario;
@@ -135,7 +140,7 @@ function resolveSimulationCandles(
     start_date?: unknown;
     end_date?: unknown;
   }
-): {
+): Promise<{
   symbol: string;
   candles: Candle[];
   market_window: {
@@ -146,9 +151,10 @@ function resolveSimulationCandles(
     label: string;
     scenario: ReplayScenario;
     data_source: 'replay_snapshot' | 'upstox_live';
+    calendar_source: 'upstox_historical' | 'upstox_holidays' | 'weekday_fallback';
     bars: number;
   };
-} {
+}> {
   const inst = findInstrument(symbolRaw || 'RELIANCE') || NSE_UNIVERSE[0];
   const replay = getReplayState();
   const activeWin = getReplayWindow();
@@ -157,6 +163,48 @@ function resolveSimulationCandles(
     Boolean(opts.start_date) ||
     Boolean(opts.end_date);
   const scenario: ReplayScenario = opts.scenario || replay.scenario;
+
+  const winInput: MarketWindowInput = {
+    market_days: opts.market_days,
+    start_date: opts.start_date,
+    end_date: opts.end_date,
+    fallback_days: activeWin.market_days,
+    fallback_end_date: activeWin.end_date,
+  };
+  const resolved = await fetchUpstoxTradingDates(winInput);
+  let win = resolved.window;
+  let calendarSource = resolved.calendar_source;
+
+  if (hasActiveUpstoxToken()) {
+    const upstoxCandles = await fetchUpstoxHistorical5mCandles(
+      inst.instrument_key,
+      win.start_date,
+      win.end_date
+    );
+    if (upstoxCandles && upstoxCandles.length >= 10) {
+      const actualDates = Array.from(
+        new Set(upstoxCandles.map((c) => c.date).filter(Boolean) as string[])
+      ).sort();
+      if (actualDates.length > 0) {
+        win = resolveMarketWindow({ resolved_dates: actualDates });
+      }
+      return {
+        symbol: inst.symbol,
+        candles: upstoxCandles,
+        market_window: {
+          start_date: win.start_date,
+          end_date: win.end_date,
+          market_days: win.market_days,
+          dates: win.dates,
+          label: win.label,
+          scenario,
+          data_source: 'upstox_live',
+          calendar_source: 'upstox_historical',
+          bars: upstoxCandles.length,
+        },
+      };
+    }
+  }
 
   if (!opts.scenario && !hasWindowOverride && replay.data_source === 'upstox_live') {
     const liveCandles = getFullCandles(inst.symbol);
@@ -171,19 +219,12 @@ function resolveSimulationCandles(
         label: replay.window_label,
         scenario,
         data_source: 'upstox_live',
+        calendar_source: replay.calendar_source || calendarSource,
         bars: liveCandles.length,
       },
     };
   }
 
-  const winInput: MarketWindowInput = {
-    market_days: opts.market_days,
-    start_date: opts.start_date,
-    end_date: opts.end_date,
-    fallback_days: activeWin.market_days,
-    fallback_end_date: activeWin.end_date,
-  };
-  const win = resolveMarketWindow(winInput);
   const candles = generateMultiDayCandles(inst, scenario, win);
   return {
     symbol: inst.symbol,
@@ -196,6 +237,7 @@ function resolveSimulationCandles(
       label: win.label,
       scenario,
       data_source: 'replay_snapshot',
+      calendar_source: calendarSource,
       bars: candles.length,
     },
   };
@@ -365,7 +407,7 @@ export class StrategyBll {
     params: Record<string, unknown>,
     windowInput?: { market_days?: unknown; start_date?: unknown; end_date?: unknown }
   ) {
-    const sim = resolveSimulationCandles(symbolRaw, {
+    const sim = await resolveSimulationCandles(symbolRaw, {
       scenario,
       market_days: windowInput?.market_days ?? params.market_days,
       start_date: windowInput?.start_date ?? params.start_date,
@@ -387,7 +429,7 @@ export class StrategyBll {
   }
 
   async runOptimize(userId: number, b: Record<string, unknown>) {
-    const sim = resolveSimulationCandles(String(b.symbol || 'RELIANCE'), {
+    const sim = await resolveSimulationCandles(String(b.symbol || 'RELIANCE'), {
       scenario: b.scenario as ReplayScenario | undefined,
       market_days: b.market_days,
       start_date: b.start_date,
@@ -451,7 +493,7 @@ export class StrategyBll {
     if (!findInstrument(symbol)) {
       throw new Error(`Unknown symbol: ${symbol}`);
     }
-    const sim = resolveSimulationCandles(symbol, {
+    const sim = await resolveSimulationCandles(symbol, {
       scenario: b.scenario as ReplayScenario | undefined,
       market_days: b.market_days,
       start_date: b.start_date,
@@ -545,7 +587,7 @@ export class StrategyBll {
     const symbol = String(b.symbol || existing.symbolDefault || 'RELIANCE').toUpperCase();
     if (!findInstrument(symbol)) return { status: 400 as const, body: { error: `Unknown symbol: ${symbol}` } };
 
-    const sim = resolveSimulationCandles(symbol, {
+    const sim = await resolveSimulationCandles(symbol, {
       scenario: b.scenario as ReplayScenario | undefined,
       market_days: b.market_days,
       start_date: b.start_date,
@@ -604,7 +646,7 @@ export class StrategyBll {
   }
 
   async runStrategyArena(userId: number, b: Record<string, unknown>) {
-    const sim = resolveSimulationCandles(String(b.symbol || 'RELIANCE'), {
+    const sim = await resolveSimulationCandles(String(b.symbol || 'RELIANCE'), {
       scenario: b.scenario as ReplayScenario | undefined,
       market_days: b.market_days,
       start_date: b.start_date,

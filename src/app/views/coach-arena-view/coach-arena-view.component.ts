@@ -13,6 +13,14 @@ import {
 } from 'lucide-angular';
 import { ApiService } from '../../services/api.service';
 import { InrPipe } from '../../pipes/inr.pipe';
+import {
+  formatCalendarSource,
+  getIstTodayString,
+  validateFromDateChange,
+  validateRangeBeforeSubmit,
+  validateToDateChange,
+  type TradingDaysResponse,
+} from '../../utils/market-dates';
 import type { MarketWindowMetaDto, NavTab, OverviewPayload } from '../../models/trading.models';
 
 interface CoachPayload {
@@ -80,12 +88,15 @@ export class CoachArenaViewComponent implements OnInit, OnChanges {
   @Output() toast = new EventEmitter<{ msg: string; isError?: boolean }>();
 
   readonly marketDayPresets = [1, 3, 5, 10, 20];
+  readonly todayDate = getIstTodayString();
   coach: CoachPayload | null = null;
   arenaSymbol = 'RELIANCE';
   arenaScenario: OverviewPayload['replay']['scenario'] = 'trending_bull';
   arenaMarketDays = 5;
   arenaStartDate = '';
   arenaEndDate = '';
+  resolvedDates: TradingDaysResponse | null = null;
+  resolvingDates = false;
   arenaCapital = '10000';
   arenaLoading = false;
   arena: ArenaPayload | null = null;
@@ -97,12 +108,79 @@ export class CoachArenaViewComponent implements OnInit, OnChanges {
       this.arenaEndDate = this.overview.replay.end_date || '';
       this.arenaCapital = String(this.overview.config.capital_per_stock || 10000);
     }
+    void this.fetchUpstoxDates(false);
     void this.loadCoach();
+  }
+
+  sourceLabel(src?: string): string {
+    return formatCalendarSource(src);
+  }
+
+  onArenaStartDateChange(nextVal: string): void {
+    const res = validateFromDateChange(nextVal, this.arenaEndDate, this.todayDate);
+    this.arenaStartDate = res.from;
+    this.arenaEndDate = res.to;
+    if (res.error) {
+      this.resolvedDates = null;
+      this.toast.emit({ msg: res.error, isError: true });
+      return;
+    }
+    void this.fetchUpstoxDates(false);
+  }
+
+  onArenaEndDateChange(nextVal: string): void {
+    const res = validateToDateChange(this.arenaStartDate, nextVal, this.todayDate);
+    this.arenaStartDate = res.from;
+    this.arenaEndDate = res.to;
+    if (res.error) {
+      this.resolvedDates = null;
+      this.toast.emit({ msg: res.error, isError: true });
+      return;
+    }
+    void this.fetchUpstoxDates(false);
+  }
+
+  clearArenaDates(): void {
+    this.arenaStartDate = '';
+    this.arenaEndDate = '';
+    void this.fetchUpstoxDates(false);
   }
 
   selectArenaDays(days: number): void {
     this.arenaMarketDays = days;
     this.arenaStartDate = '';
+    void this.fetchUpstoxDates(false);
+  }
+
+  async fetchUpstoxDates(applyToInputs = true): Promise<void> {
+    const check = validateRangeBeforeSubmit(this.arenaStartDate, this.arenaEndDate, this.todayDate);
+    if (!check.valid) {
+      this.arenaStartDate = check.from;
+      this.arenaEndDate = check.to;
+      this.resolvedDates = null;
+      if (applyToInputs && check.error) this.toast.emit({ msg: check.error, isError: true });
+      return;
+    }
+    this.resolvingDates = true;
+    try {
+      const params = new URLSearchParams();
+      if (!(check.from && check.to)) params.set('days', String(this.arenaMarketDays));
+      if (check.from) params.set('from', check.from);
+      if (check.to) params.set('to', check.to);
+      const res = await this.api.request<TradingDaysResponse>(`/api/upstox/trading-days?${params.toString()}`);
+      this.resolvedDates = res;
+      if (applyToInputs) {
+        this.arenaStartDate = res.start_date;
+        this.arenaEndDate = res.end_date;
+        this.arenaMarketDays = res.market_days;
+        this.toast.emit({ msg: `Fetched ${res.label} via ${formatCalendarSource(res.calendar_source)}.` });
+      }
+    } catch (err) {
+      this.resolvedDates = null;
+      if (applyToInputs) this.toast.emit({ msg: (err as Error).message, isError: true });
+    } finally {
+      this.resolvingDates = false;
+    }
   }
 
   ngOnChanges(changes: SimpleChanges): void {
@@ -123,6 +201,13 @@ export class CoachArenaViewComponent implements OnInit, OnChanges {
   }
 
   async runArena(): Promise<void> {
+    const check = validateRangeBeforeSubmit(this.arenaStartDate, this.arenaEndDate, this.todayDate);
+    if (!check.valid) {
+      this.arenaStartDate = check.from;
+      this.arenaEndDate = check.to;
+      this.toast.emit({ msg: check.error || 'Invalid date range cleared.', isError: true });
+      return;
+    }
     this.arenaLoading = true;
     try {
       this.arena = await this.api.request<ArenaPayload>('/api/strategy/arena', {
@@ -130,9 +215,9 @@ export class CoachArenaViewComponent implements OnInit, OnChanges {
         body: JSON.stringify({
           symbol: this.arenaSymbol,
           scenario: this.arenaScenario,
-          market_days: this.arenaStartDate && this.arenaEndDate ? undefined : this.arenaMarketDays,
-          start_date: this.arenaStartDate || undefined,
-          end_date: this.arenaEndDate || undefined,
+          market_days: check.from && check.to ? undefined : this.arenaMarketDays,
+          start_date: check.from || undefined,
+          end_date: check.to || undefined,
           capital: Number(this.arenaCapital) || 10000,
           leverage: this.overview.config.leverage,
           slippage_bps: this.overview.config.paper_slippage_bps,

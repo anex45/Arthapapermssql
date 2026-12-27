@@ -242,30 +242,68 @@
             </div>
           </div>
 
-          <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-canvas px-3 py-2 text-xs">
-            <div class="flex flex-wrap items-center gap-1.5">
-              <span class="text-[11px] text-muted mr-1">Market Days:</span>
-              @for (d of marketDayPresets; track d) {
+          <div class="space-y-2 rounded-lg border border-line bg-canvas px-3 py-2 text-xs">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="text-[11px] text-muted mr-1">Trading Days:</span>
+                @for (d of marketDayPresets; track d) {
+                  <button
+                    type="button"
+                    (click)="selectMarketDays(d)"
+                    class="rounded-md border px-2 py-1 font-mono text-[11px] transition-colors"
+                    [ngClass]="!startDate && marketDays === d ? 'border-accent bg-accent/10 text-accent font-semibold' : 'border-line bg-surface text-muted hover:text-ink'"
+                  >
+                    {{ d }}D
+                  </button>
+                }
+              </div>
+              <div class="flex flex-wrap items-center gap-2 text-[11px]">
+                <label class="inline-flex items-center gap-1 text-muted">
+                  From
+                  <input
+                    type="date"
+                    [ngModel]="startDate"
+                    (ngModelChange)="onStartDateChange($event)"
+                    [max]="endDate || todayDate"
+                    class="rounded-md border border-line bg-surface px-2 py-1 font-mono text-[11px] text-ink"
+                  />
+                </label>
+                <label class="inline-flex items-center gap-1 text-muted">
+                  To
+                  <input
+                    type="date"
+                    [ngModel]="endDate"
+                    (ngModelChange)="onEndDateChange($event)"
+                    [min]="startDate || undefined"
+                    [max]="todayDate"
+                    class="rounded-md border border-line bg-surface px-2 py-1 font-mono text-[11px] text-ink"
+                  />
+                </label>
+                @if (startDate || endDate) {
+                  <button
+                    type="button"
+                    (click)="clearDates()"
+                    class="rounded-md border border-line bg-surface px-2 py-1 text-[11px] text-muted hover:text-ink"
+                  >
+                    Clear
+                  </button>
+                }
                 <button
                   type="button"
-                  (click)="selectMarketDays(d)"
-                  class="rounded-md border px-2 py-1 font-mono text-[11px] transition-colors"
-                  [ngClass]="!startDate && marketDays === d ? 'border-accent bg-accent/10 text-accent font-semibold' : 'border-line bg-surface text-muted hover:text-ink'"
+                  [disabled]="resolvingDates"
+                  (click)="fetchUpstoxDates(true)"
+                  class="rounded-md border border-accent/40 bg-accent/10 px-2.5 py-1 text-[11px] font-medium text-accent hover:bg-accent/15 disabled:opacity-60"
                 >
-                  {{ d }}D
+                  {{ resolvingDates ? 'Fetching…' : 'Upstox Dates' }}
                 </button>
-              }
+              </div>
             </div>
-            <div class="flex flex-wrap items-center gap-2 text-[11px]">
-              <label class="inline-flex items-center gap-1 text-muted">
-                From
-                <input type="date" [(ngModel)]="startDate" class="rounded-md border border-line bg-surface px-2 py-1 font-mono text-[11px] text-ink" />
-              </label>
-              <label class="inline-flex items-center gap-1 text-muted">
-                To
-                <input type="date" [(ngModel)]="endDate" class="rounded-md border border-line bg-surface px-2 py-1 font-mono text-[11px] text-ink" />
-              </label>
-            </div>
+            @if (resolvedDates; as rd) {
+              <div class="flex flex-wrap items-center justify-between gap-2 border-t border-line/60 pt-1.5 text-[11px] text-muted">
+                <span class="font-mono text-ink/80">{{ rd.label }}</span>
+                <span>{{ sourceLabel(rd.calendar_source) }}</span>
+              </div>
+            }
           </div>
 
           <div class="flex flex-wrap items-center justify-between gap-3">
@@ -310,7 +348,7 @@
               </h3>
               <span class="text-xs font-mono text-muted">
                 @if (runResult.market_window; as rmw) {
-                  <span class="text-ink/80">{{ rmw.label }}</span> ·
+                  <span class="text-ink/80">{{ rmw.label }}</span> · {{ sourceLabel(rmw.calendar_source) }} ·
                 }
                 {{ runResult.signal_count ?? 0 }} signal bars evaluated · NSE MIS fees applied
               </span>

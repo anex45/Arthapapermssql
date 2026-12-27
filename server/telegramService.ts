@@ -2,8 +2,9 @@ import { desc, eq } from 'drizzle-orm';
 import { db, logTelegram, serializeTelegramLog } from './db.ts';
 import { integrationState, telegramLogs } from '../src/db/schema.ts';
 
-let runtimeBotToken = process.env.TELEGRAM_BOT_TOKEN || '';
-let runtimeChatId = process.env.TELEGRAM_CHAT_ID || '';
+// Strictly per-user DB-synced in-memory runtime credentials (never preloaded from server .env)
+let runtimeBotToken = '';
+let runtimeChatId = '';
 let pollTimer: NodeJS.Timeout | null = null;
 let commandHandler: ((cmd: string, args: string) => Promise<string>) | null = null;
 
@@ -38,7 +39,15 @@ export async function getTelegramStatus() {
   };
 }
 
-export async function updateTelegramConfig(botToken?: string, chatId?: string) {
+export async function updateTelegramConfig(botToken?: string, chatId?: string, replace = false) {
+  if (replace) {
+    runtimeBotToken = typeof botToken === 'string' ? botToken.trim() : '';
+    runtimeChatId = typeof chatId === 'string' ? chatId.trim() : '';
+    if ((!runtimeBotToken || !runtimeChatId) && pollTimer) {
+      await stopTelegramPolling();
+    }
+    return getTelegramStatus();
+  }
   if (typeof botToken === 'string' && botToken.trim()) {
     runtimeBotToken = botToken.trim();
   }

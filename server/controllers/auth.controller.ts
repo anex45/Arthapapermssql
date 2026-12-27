@@ -99,6 +99,11 @@ export class AuthController {
     }
     res.json(await authBll.removeUserIntegration(u.id, u.role, u.replay_unlocked, kind as IntegrationKind));
   }
+
+  async deleteAllIntegrations(req: Request, res: Response) {
+    const u = (req as AuthRequest).authUser!;
+    res.json(await authBll.removeAllUserIntegrations(u.id, u.role, u.replay_unlocked));
+  }
 }
 
 export const authController = new AuthController();

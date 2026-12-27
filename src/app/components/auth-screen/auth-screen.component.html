@@ -316,7 +316,7 @@
         <div class="max-w-2xl">
           <div class="text-xs font-medium text-muted">Security &amp; Isolation</div>
           <h2 class="mt-2 font-display text-2xl sm:text-3xl font-bold tracking-tight text-ink">
-            04. Multi-User Authentication &amp; Credential Protection
+            04. Multi-User Authentication &amp; Encrypted Credentials
           </h2>
         </div>
 
@@ -324,10 +324,10 @@
           <div class="rounded-lg border border-line bg-surface p-6">
             <div class="flex items-center gap-2.5 text-sm font-semibold text-ink">
               <lucide-icon [img]="ShieldCheckIcon" class="h-4 w-4 text-gain shrink-0" />
-              Owner Environment Bridge
+              Per-Account Isolation
             </div>
             <p class="mt-3 text-xs leading-relaxed text-muted">
-              Server-side Upstox and Telegram environment secrets map strictly to the designated Owner identity. Secondary user accounts never inherit Owner API keys.
+              Every user—including the owner—signs in normally with their own account and manages their own Upstox and Telegram credentials independently.
             </p>
           </div>
 
@@ -382,14 +382,14 @@
                 <div class="flex items-center justify-between gap-4">
                   <dt class="text-muted">Account Provisioning</dt>
                   <dd class="font-mono font-semibold text-ink">
-                    {{ firstRun ? 'Owner Claim Open' : 'Single-User Locked' }}
+                    Open (Sign In / Register)
                   </dd>
                 </div>
               </dl>
             </div>
 
             <div class="text-[11px] text-muted leading-relaxed">
-              Private single-owner workbench. Public signup is disabled once the owner account is configured via server secrets or first-run setup.
+              Every user signs in normally and adds their own Upstox and Telegram credentials in Integrations. The server <code class="font-mono">.env</code> only needs <code class="font-mono">MSSQL_CONNECTION_STRING</code> and <code class="font-mono">CREDENTIALS_ENCRYPTION_KEY</code>.
             </div>
           </div>
 
@@ -479,14 +479,14 @@
           class="flex-1 py-2 text-xs font-semibold rounded transition-colors whitespace-nowrap border"
           [ngClass]="mode === 'register' ? 'bg-surface text-ink border-line' : 'text-muted hover:text-ink border-transparent'"
         >
-          Claim Owner Account
+          Create Account
         </button>
       </div>
     }
 
-    @if (firstRun && mode === 'register') {
+    @if (mode === 'register') {
       <div class="mt-4 px-3.5 py-2.5 rounded-md border border-line bg-subtle text-xs text-ink leading-relaxed">
-        One-time owner setup: claim the single owner account below (or set <code class="font-mono">OWNER_PASSWORD</code> in server secrets so it always persists across resets). Registration locks permanently afterward.
+        Create your account to start immediately — after registering, add your own Upstox and Telegram credentials in Integrations or use Replay Practice Mode.
       </div>
     }
 
@@ -501,7 +501,7 @@
           name="username"
           required
           [(ngModel)]="username"
-          [placeholder]="mode === 'register' ? 'e.g. ayush' : 'Owner username or email'"
+          [placeholder]="mode === 'register' ? 'Choose a username or email' : 'Username or email'"
           class="w-full px-3.5 py-2.5 rounded-md border border-line bg-canvas text-sm text-ink placeholder:text-muted focus:outline-none focus:border-accent"
         />
       </div>
@@ -565,7 +565,10 @@
       }
 
       @if (error) {
-        <div class="px-3.5 py-2.5 rounded-md border border-loss/40 bg-loss/10 text-xs text-loss">
+        <div
+          role="alert"
+          class="px-3.5 py-2.5 rounded-md border border-loss/50 bg-loss/10 text-xs font-medium text-loss"
+        >
           {{ error }}
         </div>
       }
@@ -577,9 +580,9 @@
       >
         <lucide-icon [img]="mode === 'register' ? UserPlusIcon : ArrowRightIcon" class="h-4 w-4" />
         {{ loading
-          ? 'Signing in…'
+          ? (mode === 'register' ? 'Creating account…' : 'Signing in…')
           : mode === 'register'
-          ? 'Claim Owner Account'
+          ? 'Create Account'
           : 'Sign In to arthapaper-msssql' }}
       </button>
     </form>

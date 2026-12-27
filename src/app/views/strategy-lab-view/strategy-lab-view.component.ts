@@ -3,6 +3,14 @@ import { Component, EventEmitter, Input, OnInit, Output, inject } from '@angular
 import { FormsModule } from '@angular/forms';
 import { ApiService } from '../../services/api.service';
 import { InrPipe } from '../../pipes/inr.pipe';
+import {
+  formatCalendarSource,
+  getIstTodayString,
+  validateFromDateChange,
+  validateRangeBeforeSubmit,
+  validateToDateChange,
+  type TradingDaysResponse,
+} from '../../utils/market-dates';
 import type { MarketWindowMetaDto, OverviewPayload } from '../../models/trading.models';
 
 interface BacktestResult {
@@ -65,11 +73,14 @@ export class StrategyLabViewComponent implements OnInit {
   @Output() toast = new EventEmitter<{ msg: string; isError?: boolean }>();
 
   readonly marketDayPresets = [1, 3, 5, 10, 20];
+  readonly todayDate = getIstTodayString();
   symbol = 'RELIANCE';
   scenario: OverviewPayload['replay']['scenario'] = 'trending_bull';
   marketDays = 5;
   startDate = '';
   endDate = '';
+  resolvedDates: TradingDaysResponse | null = null;
+  resolvingDates = false;
   capital = '10000';
   leverage = 5;
   emaFast = '9';
@@ -98,14 +109,88 @@ export class StrategyLabViewComponent implements OnInit {
       this.scenario = this.overview.replay.scenario || 'trending_bull';
       this.endDate = this.overview.replay.end_date || '';
     }
+    void this.fetchUpstoxDates(false);
+  }
+
+  sourceLabel(src?: string): string {
+    return formatCalendarSource(src);
+  }
+
+  onStartDateChange(nextVal: string): void {
+    const res = validateFromDateChange(nextVal, this.endDate, this.todayDate);
+    this.startDate = res.from;
+    this.endDate = res.to;
+    if (res.error) {
+      this.resolvedDates = null;
+      this.toast.emit({ msg: res.error, isError: true });
+      return;
+    }
+    void this.fetchUpstoxDates(false);
+  }
+
+  onEndDateChange(nextVal: string): void {
+    const res = validateToDateChange(this.startDate, nextVal, this.todayDate);
+    this.startDate = res.from;
+    this.endDate = res.to;
+    if (res.error) {
+      this.resolvedDates = null;
+      this.toast.emit({ msg: res.error, isError: true });
+      return;
+    }
+    void this.fetchUpstoxDates(false);
+  }
+
+  clearDates(): void {
+    this.startDate = '';
+    this.endDate = '';
+    void this.fetchUpstoxDates(false);
   }
 
   selectMarketDays(days: number): void {
     this.marketDays = days;
     this.startDate = '';
+    void this.fetchUpstoxDates(false);
+  }
+
+  async fetchUpstoxDates(applyToInputs = true): Promise<void> {
+    const check = validateRangeBeforeSubmit(this.startDate, this.endDate, this.todayDate);
+    if (!check.valid) {
+      this.startDate = check.from;
+      this.endDate = check.to;
+      this.resolvedDates = null;
+      if (applyToInputs && check.error) this.toast.emit({ msg: check.error, isError: true });
+      return;
+    }
+    this.resolvingDates = true;
+    try {
+      const params = new URLSearchParams();
+      if (!(check.from && check.to)) params.set('days', String(this.marketDays));
+      if (check.from) params.set('from', check.from);
+      if (check.to) params.set('to', check.to);
+      const res = await this.api.request<TradingDaysResponse>(`/api/upstox/trading-days?${params.toString()}`);
+      this.resolvedDates = res;
+      if (applyToInputs) {
+        this.startDate = res.start_date;
+        this.endDate = res.end_date;
+        this.marketDays = res.market_days;
+        this.toast.emit({ msg: `Fetched ${res.label} via ${formatCalendarSource(res.calendar_source)}.` });
+      }
+    } catch (err) {
+      this.resolvedDates = null;
+      if (applyToInputs) this.toast.emit({ msg: (err as Error).message, isError: true });
+    } finally {
+      this.resolvingDates = false;
+    }
   }
 
   async runBacktest(): Promise<void> {
+    const check = validateRangeBeforeSubmit(this.startDate, this.endDate, this.todayDate);
+    if (!check.valid) {
+      this.startDate = check.from;
+      this.endDate = check.to;
+      this.toast.emit({ msg: check.error || 'Invalid date range cleared.', isError: true });
+      return;
+    }
     this.btLoading = true;
     try {
       const res = await this.api.request<BacktestResult>('/api/strategy/backtest', {
@@ -113,9 +198,9 @@ export class StrategyLabViewComponent implements OnInit {
         body: JSON.stringify({
           symbol: this.symbol,
           scenario: this.scenario,
-          market_days: this.startDate && this.endDate ? undefined : this.marketDays,
-          start_date: this.startDate || undefined,
-          end_date: this.endDate || undefined,
+          market_days: check.from && check.to ? undefined : this.marketDays,
+          start_date: check.from || undefined,
+          end_date: check.to || undefined,
           params: {
             capital: Number(this.capital) || 10000,
             leverage: this.leverage,
@@ -145,6 +230,13 @@ export class StrategyLabViewComponent implements OnInit {
   }
 
   async runOptimizer(): Promise<void> {
+    const check = validateRangeBeforeSubmit(this.startDate, this.endDate, this.todayDate);
+    if (!check.valid) {
+      this.startDate = check.from;
+      this.endDate = check.to;
+      this.toast.emit({ msg: check.error || 'Invalid date range cleared.', isError: true });
+      return;
+    }
     this.optLoading = true;
     try {
       const res = await this.api.request<OptimizeResult>('/api/strategy/optimize', {
@@ -153,9 +245,9 @@ export class StrategyLabViewComponent implements OnInit {
           mode: 'optimize',
           symbol: this.symbol,
           scenario: this.scenario,
-          market_days: this.startDate && this.endDate ? undefined : this.marketDays,
-          start_date: this.startDate || undefined,
-          end_date: this.endDate || undefined,
+          market_days: check.from && check.to ? undefined : this.marketDays,
+          start_date: check.from || undefined,
+          end_date: check.to || undefined,
           capital: Number(this.capital) || 10000,
           leverage: this.leverage,
           slippage_bps: this.overview.config.paper_slippage_bps,

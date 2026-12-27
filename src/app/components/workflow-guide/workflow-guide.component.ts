@@ -20,7 +20,7 @@ const WORKFLOW_STEPS: WorkflowStep[] = [
     tabLabel: '01. Connect & Sign In',
     title: 'Authenticate and Choose Replay or Live Quotes',
     summary:
-      'Sign in with your database username and password (secured by scrypt hashing and server-verified JWT tokens). The first account becomes Owner and links environment secrets automatically, while standard accounts save their own encrypted Upstox and Telegram credentials or start instantly in Replay Practice Mode.',
+      'Sign in or register normally with your username/email and password (secured by scrypt hashing and server-verified JWT tokens). Every user manages their own encrypted Upstox and Telegram credentials in Integrations—or starts instantly in Replay Practice Mode.',
     userActions: [
       'Register or sign in with your database username and password.',
       'In Integrations, enter read-only Upstox API credentials & Telegram bot settings—or unlock Replay Practice Mode.',

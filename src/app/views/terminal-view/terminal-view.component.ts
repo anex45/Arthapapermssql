@@ -5,6 +5,13 @@ import { LucideAngularModule, Pause, Play, RefreshCw, StepForward } from 'lucide
 import { ApiService } from '../../services/api.service';
 import { CandleChartComponent } from '../../components/candle-chart/candle-chart.component';
 import { InrPipe } from '../../pipes/inr.pipe';
+import {
+  formatCalendarSource,
+  getIstTodayString,
+  validateFromDateChange,
+  validateRangeBeforeSubmit,
+  validateToDateChange,
+} from '../../utils/market-dates';
 import type { Candle, OverviewPayload, PaperPosition } from '../../models/trading.models';
 
 @Component({
@@ -40,9 +47,11 @@ export class TerminalViewComponent implements OnInit, OnChanges {
   submitting = false;
 
   readonly marketDayPresets = [1, 3, 5, 10, 20];
+  readonly todayDate = getIstTodayString();
   marketDays = 1;
   startDate = '';
   endDate = '';
+  syncingUpstox = false;
 
   private lastKey = '';
   private initializedConfig = false;
@@ -77,6 +86,29 @@ export class TerminalViewComponent implements OnInit, OnChanges {
         void this.loadCandles();
       }
     }
+  }
+
+  get calendarSourceLabel(): string {
+    return formatCalendarSource(this.overview?.replay?.calendar_source);
+  }
+
+  onStartDateChange(nextVal: string): void {
+    const res = validateFromDateChange(nextVal, this.endDate, this.todayDate);
+    this.startDate = res.from;
+    this.endDate = res.to;
+    if (res.error) this.toast.emit({ msg: res.error, isError: true });
+  }
+
+  onEndDateChange(nextVal: string): void {
+    const res = validateToDateChange(this.startDate, nextVal, this.todayDate);
+    this.startDate = res.from;
+    this.endDate = res.to;
+    if (res.error) this.toast.emit({ msg: res.error, isError: true });
+  }
+
+  clearDates(): void {
+    this.startDate = '';
+    this.endDate = '';
   }
 
   onSymbolSelect(next: string): void {
@@ -171,12 +203,18 @@ export class TerminalViewComponent implements OnInit, OnChanges {
   async applyPresetDays(days: number): Promise<void> {
     this.marketDays = days;
     this.startDate = '';
+    const check = validateRangeBeforeSubmit('', this.endDate, this.todayDate);
+    if (!check.valid) {
+      this.endDate = '';
+      if (check.error) this.toast.emit({ msg: check.error, isError: true });
+      return;
+    }
     const body: Record<string, unknown> = {
       scenario: this.overview.replay.scenario,
       market_days: days,
       cursor: Math.min(24, days * 72),
     };
-    if (this.endDate) body['end_date'] = this.endDate;
+    if (check.to) body['end_date'] = check.to;
     try {
       const state = await this.api.request<OverviewPayload['replay']>('/api/replay/load', {
         method: 'POST',
@@ -193,18 +231,25 @@ export class TerminalViewComponent implements OnInit, OnChanges {
   }
 
   async applyDateRange(): Promise<void> {
+    const check = validateRangeBeforeSubmit(this.startDate, this.endDate, this.todayDate);
+    if (!check.valid) {
+      this.startDate = check.from;
+      this.endDate = check.to;
+      this.toast.emit({ msg: check.error || 'Invalid date range cleared.', isError: true });
+      return;
+    }
     const body: Record<string, unknown> = {
       scenario: this.overview.replay.scenario,
       cursor: 24,
     };
-    if (this.startDate && this.endDate) {
-      body['start_date'] = this.startDate;
-      body['end_date'] = this.endDate;
-    } else if (this.endDate) {
-      body['end_date'] = this.endDate;
+    if (check.from && check.to) {
+      body['start_date'] = check.from;
+      body['end_date'] = check.to;
+    } else if (check.to) {
+      body['end_date'] = check.to;
       body['market_days'] = this.marketDays;
-    } else if (this.startDate) {
-      body['start_date'] = this.startDate;
+    } else if (check.from) {
+      body['start_date'] = check.from;
     } else {
       body['market_days'] = this.marketDays;
     }
@@ -221,6 +266,56 @@ export class TerminalViewComponent implements OnInit, OnChanges {
     } catch (err) {
       this.toast.emit({ msg: err instanceof Error ? err.message : 'Failed to apply date range', isError: true });
     }
+  }
+
+  async syncUpstoxRange(): Promise<void> {
+    const check = validateRangeBeforeSubmit(this.startDate, this.endDate, this.todayDate);
+    if (!check.valid) {
+      this.startDate = check.from;
+      this.endDate = check.to;
+      this.toast.emit({ msg: check.error || 'Invalid date range cleared.', isError: true });
+      return;
+    }
+    this.syncingUpstox = true;
+    try {
+      const body: Record<string, unknown> = { market_days: this.marketDays };
+      if (check.from) body['start_date'] = check.from;
+      if (check.to) body['end_date'] = check.to;
+      const res = await this.api.request<{ usedLive: boolean; message: string; state?: OverviewPayload['replay'] }>(
+        '/api/upstox/sync-market',
+        { method: 'POST', body: JSON.stringify(body) }
+      );
+      if (res.state) {
+        this.startDate = res.state.start_date;
+        this.endDate = res.state.end_date;
+        this.marketDays = res.state.market_days;
+      }
+      this.refresh.emit();
+      this.toast.emit({ msg: res.message, isError: !res.usedLive });
+    } catch (err) {
+      this.toast.emit({ msg: err instanceof Error ? err.message : 'Upstox sync failed', isError: true });
+    } finally {
+      this.syncingUpstox = false;
+    }
+  }
+
+  async reloadWindow(scenario: OverviewPayload['replay']['scenario'], cursor: number, msg: string): Promise<void> {
+    const check = validateRangeBeforeSubmit(this.startDate, this.endDate, this.todayDate);
+    if (!check.valid) {
+      this.startDate = check.from;
+      this.endDate = check.to;
+    }
+    await this.replayAction(
+      '/api/replay/load',
+      {
+        scenario,
+        market_days: this.marketDays,
+        start_date: check.from || undefined,
+        end_date: check.to || undefined,
+        cursor,
+      },
+      msg
+    );
   }
 
   async replayAction(path: string, body?: Record<string, unknown>, msg?: string): Promise<void> {

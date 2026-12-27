@@ -32,6 +32,7 @@ export interface MarketWindowInput {
   end_date?: unknown;
   fallback_days?: number;
   fallback_end_date?: string;
+  resolved_dates?: string[];
 }
 
 export const NSE_UNIVERSE: InstrumentDef[] = [
@@ -103,45 +104,91 @@ export function getIstTodayString(): string {
   return `${y}-${m}-${d}`;
 }
 
-/** Returns true for Monday–Friday (NSE weekday trading schedule). */
+// Upstox NSE Market Calendar Registry (populated from /v2/market/holidays)
+let upstoxClosedDates = new Set<string>();
+let upstoxSpecialOpenDates = new Set<string>();
+let upstoxHolidayDescriptions = new Map<string, string>();
+let upstoxHolidaysSyncedAt = 0;
+
+export function setUpstoxMarketCalendar(
+  closedDates: Iterable<string>,
+  specialOpenDates: Iterable<string> = [],
+  descriptions?: Record<string, string>
+): void {
+  upstoxClosedDates = new Set(Array.from(closedDates).filter((d) => isValidDateString(d)));
+  upstoxSpecialOpenDates = new Set(Array.from(specialOpenDates).filter((d) => isValidDateString(d)));
+  upstoxHolidayDescriptions = new Map(Object.entries(descriptions || {}));
+  upstoxHolidaysSyncedAt = Date.now();
+}
+
+export function getUpstoxCalendarInfo() {
+  return {
+    synced: upstoxHolidaysSyncedAt > 0,
+    synced_at: upstoxHolidaysSyncedAt ? new Date(upstoxHolidaysSyncedAt).toISOString() : '',
+    closed_count: upstoxClosedDates.size,
+    special_open_count: upstoxSpecialOpenDates.size,
+    descriptions: Object.fromEntries(upstoxHolidayDescriptions.entries()),
+  };
+}
+
+/** Returns true when NSE is open according to Upstox holiday/special-session calendar (fallback Mon-Fri). */
 export function isMarketDay(d: Date): boolean {
+  const dateStr = formatUtcDate(d);
+  if (upstoxClosedDates.has(dateStr)) return false;
+  if (upstoxSpecialOpenDates.has(dateStr)) return true;
   const day = d.getUTCDay();
   return day !== 0 && day !== 6;
 }
 
 export function getLatestMarketDay(refDateStr?: string): string {
-  const baseStr = isValidDateString(refDateStr) ? refDateStr.trim() : getIstTodayString();
-  const d = parseUtcDate(baseStr);
-  while (!isMarketDay(d)) {
+  const todayStr = getIstTodayString();
+  const baseStr = isValidDateString(refDateStr) ? refDateStr.trim() : todayStr;
+  const capped = baseStr > todayStr ? todayStr : baseStr;
+  const d = parseUtcDate(capped);
+  let guard = 0;
+  while (!isMarketDay(d) && guard < 30) {
     d.setUTCDate(d.getUTCDate() - 1);
+    guard += 1;
   }
   return formatUtcDate(d);
 }
 
-/** Returns the last `count` weekday market dates (oldest → newest), clamped to [1, 60]. */
+/** Returns the last `count` NSE trading dates (oldest → newest), clamped to [1, 60]. */
 export function getLastMarketDays(count: number, endDateStr?: string): string[] {
   const clamped = Math.max(1, Math.min(MAX_MARKET_DAYS, Math.floor(Number.isFinite(count) ? count : 1)));
   const d = parseUtcDate(getLatestMarketDay(endDateStr));
   const dates: string[] = [];
-  while (dates.length < clamped) {
+  let guard = 0;
+  while (dates.length < clamped && guard < MAX_MARKET_DAYS * 4) {
     if (isMarketDay(d)) {
       dates.push(formatUtcDate(d));
     }
     d.setUTCDate(d.getUTCDate() - 1);
+    guard += 1;
   }
   return dates.reverse();
 }
 
-/** Returns weekday market dates within [startDateStr, endDateStr] inclusive (capped to latest 60 market days). */
+/** Returns NSE trading dates within [startDateStr, endDateStr] inclusive; rejects From > To. */
 export function getMarketDaysInRange(startDateStr: string, endDateStr: string): string[] {
+  const todayStr = getIstTodayString();
   const a = isValidDateString(startDateStr) ? startDateStr.trim() : getLatestMarketDay();
-  const b = isValidDateString(endDateStr) ? endDateStr.trim() : a;
-  let start = parseUtcDate(a);
-  let end = parseUtcDate(b);
-  if (start.getTime() > end.getTime()) {
-    [start, end] = [end, start];
+  const rawB = isValidDateString(endDateStr) ? endDateStr.trim() : a;
+  const b = rawB > todayStr ? todayStr : rawB;
+
+  if (a > todayStr) {
+    const err = new Error('From date cannot be in the future.');
+    (err as { status?: number }).status = 400;
+    throw err;
   }
-  // Prevent unbounded loops on extreme dates
+  if (a > b) {
+    const err = new Error('Invalid date range: From date must be on or before To date.');
+    (err as { status?: number }).status = 400;
+    throw err;
+  }
+
+  const start = parseUtcDate(a);
+  const end = parseUtcDate(b);
   const maxCalendarDays = MAX_MARKET_DAYS * 3;
   const cursor = new Date(end.getTime());
   const out: string[] = [];
@@ -154,7 +201,9 @@ export function getMarketDaysInRange(startDateStr: string, endDateStr: string): 
     steps += 1;
   }
   if (out.length === 0) {
-    return [getLatestMarketDay(formatUtcDate(end))];
+    const err = new Error(`No NSE trading days between ${a} and ${b} (market closed / holidays).`);
+    (err as { status?: number }).status = 400;
+    throw err;
   }
   return out.reverse();
 }
@@ -163,29 +212,57 @@ export function formatMarketWindowLabel(dates: string[]): string {
   if (!dates.length) return getLatestMarketDay();
   const first = dates[0];
   const last = dates[dates.length - 1];
-  if (dates.length === 1) return `${last} (1 market day)`;
-  return `${first} → ${last} (${dates.length} market days)`;
+  if (dates.length === 1) return `${last} (1 trading day)`;
+  return `${first} → ${last} (${dates.length} trading days)`;
 }
 
 export function resolveMarketWindow(input?: MarketWindowInput): MarketWindow {
+  const todayStr = getIstTodayString();
   const hasStart = isValidDateString(input?.start_date);
   const hasEnd = isValidDateString(input?.end_date);
+  const startStr = hasStart ? String(input!.start_date).trim() : '';
+  const rawEndStr = hasEnd ? String(input!.end_date).trim() : '';
+
+  if (startStr && startStr > todayStr) {
+    const err = new Error('From date cannot be in the future.');
+    (err as { status?: number }).status = 400;
+    throw err;
+  }
+  if (rawEndStr && rawEndStr > todayStr) {
+    const err = new Error('To date cannot be in the future.');
+    (err as { status?: number }).status = 400;
+    throw err;
+  }
+  const endStr = rawEndStr;
+  if (startStr && endStr && startStr > endStr) {
+    const err = new Error('Invalid date range: From date must be on or before To date.');
+    (err as { status?: number }).status = 400;
+    throw err;
+  }
+
   const rawDays = input?.market_days !== undefined && input?.market_days !== null && input?.market_days !== ''
     ? Number(input.market_days)
     : undefined;
   const validDays = rawDays !== undefined && Number.isFinite(rawDays) && rawDays >= 1 ? Math.floor(rawDays) : undefined;
 
   let dates: string[];
-  if (hasStart && hasEnd) {
-    dates = getMarketDaysInRange(input!.start_date as string, input!.end_date as string);
+  if (Array.isArray(input?.resolved_dates) && input!.resolved_dates.length > 0) {
+    const clean = Array.from(
+      new Set(input!.resolved_dates.filter((d) => isValidDateString(d)))
+    ).sort();
+    dates = clean.slice(-MAX_MARKET_DAYS);
+    if (dates.length === 0) {
+      dates = getLastMarketDays(validDays ?? input?.fallback_days ?? 1, endStr || input?.fallback_end_date);
+    }
+  } else if (hasStart && hasEnd) {
+    dates = getMarketDaysInRange(startStr, endStr);
   } else if (hasStart) {
-    const endCap = getLatestMarketDay();
-    dates = getMarketDaysInRange(input!.start_date as string, endCap);
+    dates = getMarketDaysInRange(startStr, todayStr);
     if (validDays && dates.length > validDays) {
       dates = dates.slice(0, validDays);
     }
   } else if (hasEnd) {
-    dates = getLastMarketDays(validDays ?? input?.fallback_days ?? 1, input!.end_date as string);
+    dates = getLastMarketDays(validDays ?? input?.fallback_days ?? 1, endStr);
   } else {
     dates = getLastMarketDays(validDays ?? input?.fallback_days ?? 1, input?.fallback_end_date);
   }

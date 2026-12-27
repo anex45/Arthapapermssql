@@ -157,30 +157,68 @@
       </div>
     </div>
 
-    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-canvas/50 px-5 py-2.5 text-xs">
-      <div class="flex flex-wrap items-center gap-1.5">
-        <span class="text-[11px] text-muted mr-1">Market Days:</span>
-        @for (d of marketDayPresets; track d) {
+    <div class="space-y-2 border-b border-line bg-canvas/50 px-5 py-2.5 text-xs">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="text-[11px] text-muted mr-1">Trading Days:</span>
+          @for (d of marketDayPresets; track d) {
+            <button
+              type="button"
+              (click)="selectArenaDays(d)"
+              class="rounded-md border px-2 py-1 font-mono text-[11px] transition-colors"
+              [ngClass]="!arenaStartDate && arenaMarketDays === d ? 'border-accent bg-accent/10 text-accent font-semibold' : 'border-line bg-surface text-muted hover:text-ink'"
+            >
+              {{ d }}D
+            </button>
+          }
+        </div>
+        <div class="flex flex-wrap items-center gap-2 text-[11px]">
+          <label class="inline-flex items-center gap-1 text-muted">
+            From
+            <input
+              type="date"
+              [ngModel]="arenaStartDate"
+              (ngModelChange)="onArenaStartDateChange($event)"
+              [max]="arenaEndDate || todayDate"
+              class="rounded-md border border-line bg-surface px-2 py-1 font-mono text-[11px] text-ink"
+            />
+          </label>
+          <label class="inline-flex items-center gap-1 text-muted">
+            To
+            <input
+              type="date"
+              [ngModel]="arenaEndDate"
+              (ngModelChange)="onArenaEndDateChange($event)"
+              [min]="arenaStartDate || undefined"
+              [max]="todayDate"
+              class="rounded-md border border-line bg-surface px-2 py-1 font-mono text-[11px] text-ink"
+            />
+          </label>
+          @if (arenaStartDate || arenaEndDate) {
+            <button
+              type="button"
+              (click)="clearArenaDates()"
+              class="rounded-md border border-line bg-surface px-2 py-1 text-[11px] text-muted hover:text-ink"
+            >
+              Clear
+            </button>
+          }
           <button
             type="button"
-            (click)="selectArenaDays(d)"
-            class="rounded-md border px-2 py-1 font-mono text-[11px] transition-colors"
-            [ngClass]="!arenaStartDate && arenaMarketDays === d ? 'border-accent bg-accent/10 text-accent font-semibold' : 'border-line bg-surface text-muted hover:text-ink'"
+            [disabled]="resolvingDates"
+            (click)="fetchUpstoxDates(true)"
+            class="rounded-md border border-accent/40 bg-accent/10 px-2.5 py-1 text-[11px] font-medium text-accent hover:bg-accent/15 disabled:opacity-60"
           >
-            {{ d }}D
+            {{ resolvingDates ? 'Fetching…' : 'Upstox Dates' }}
           </button>
-        }
+        </div>
       </div>
-      <div class="flex flex-wrap items-center gap-2 text-[11px]">
-        <label class="inline-flex items-center gap-1 text-muted">
-          From
-          <input type="date" [(ngModel)]="arenaStartDate" class="rounded-md border border-line bg-surface px-2 py-1 font-mono text-[11px] text-ink" />
-        </label>
-        <label class="inline-flex items-center gap-1 text-muted">
-          To
-          <input type="date" [(ngModel)]="arenaEndDate" class="rounded-md border border-line bg-surface px-2 py-1 font-mono text-[11px] text-ink" />
-        </label>
-      </div>
+      @if (resolvedDates; as rd) {
+        <div class="flex flex-wrap items-center justify-between gap-2 border-t border-line/60 pt-1.5 text-[11px] text-muted">
+          <span class="font-mono text-ink/80">{{ rd.label }}</span>
+          <span>{{ sourceLabel(rd.calendar_source) }}</span>
+        </div>
+      }
     </div>
 
     @if (!arena) {
@@ -194,7 +232,7 @@
             Tested on <span class="font-semibold text-ink">{{ arena.symbol }}</span> ·
             <span class="font-mono text-ink/80">{{ amw.label }}</span> ·
             <span class="font-mono">{{ amw.bars || 0 }} bars</span> ·
-            {{ amw.data_source === 'upstox_live' ? 'Upstox Live' : 'Simulated Historical Replay' }}
+            {{ amw.data_source === 'upstox_live' ? 'Upstox Live &amp; Historical' : ('Simulated Replay · ' + sourceLabel(amw.calendar_source)) }}
           </div>
         }
         <div class="grid grid-cols-1 gap-5 lg:grid-cols-12">

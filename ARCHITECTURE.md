@@ -53,7 +53,7 @@ ArthaPaper (`PAPER_TRADING_ONLY=true`) is an NSE equity intraday paper-trading w
 ├── tsconfig.app.json            # Strict Angular template & TypeScript 5.9 config
 ├── package.json                 # Scripts (dev, build, start, lint) & dependencies (Drizzle ORM, Angular 21)
 ├── mssql_schema.sql             # Idempotent 16-table MSSQL DDL script
-├── .env.example                 # Environment variable template (single MSSQL_CONNECTION_STRING)
+├── .env.example                 # Minimal environment template (MSSQL_CONNECTION_STRING + encryption key)
 ├── HOW_TO_RUN.md                # Local 1-terminal run guide for MSSQL + DB JWT auth
 ├── ARCHITECTURE.md              # This architecture reference
 ├── server/
@@ -121,9 +121,9 @@ ArthaPaper (`PAPER_TRADING_ONLY=true`) is an NSE equity intraday paper-trading w
 2. **Per-User Row Isolation:**
    - Every trading, journal, alert, watchlist, playbook, routine, risk config, and custom strategy table carries `user_id` referencing `users.id` (`ON DELETE CASCADE`).
    - Queries always filter with `eq(table.userId, req.authUser.id)`.
-3. **Owner vs. Standard User Boundaries:**
-   - Only `role === 'owner'` routes (`requireOwner`) can view/refresh shared server env tokens (`UPSTOX_*`, `TELEGRAM_*`) or inspect registered accounts.
-   - Standard users supply their own encrypted credentials in `user_integrations` or unlock Replay Practice Mode.
+3. **Per-User Credentials (No Shared Broker Env Secrets):**
+   - Server startup never preloads Upstox or Telegram credentials from `.env`.
+   - Every user (including admins) manages their own AES-256-GCM encrypted Upstox and Telegram credentials in `user_integrations` or unlocks Replay Practice Mode. Runtime integration state is synced strictly from the active user's database row and cleared on sign-out.
 4. **Encrypted Credential Vault:**
    - `user_integrations` encrypts Upstox, Telegram, and MSSQL strings with **AES-256-GCM** keyed from `CREDENTIALS_ENCRYPTION_KEY`.
    - Raw secrets are never returned to the frontend after saving — only masked previews.

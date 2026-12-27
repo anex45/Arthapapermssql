@@ -2,8 +2,7 @@ import 'dotenv/config';
 import express from 'express';
 import path from 'path';
 import { initDatabase } from './server/db.ts';
-import { syncOwnerRuntimeFromDbOrEnv } from './server/auth.ts';
-import { handleTelegramCommand, stopLiveFeed, stopReplay } from './server/paperEngine.ts';
+import { handleTelegramCommand, refreshReplayCalendarWindow, stopLiveFeed, stopReplay } from './server/paperEngine.ts';
 import { setTelegramCommandHandler, stopTelegramPolling } from './server/telegramService.ts';
 import { createApiRouter } from './server/routes/api.routes.ts';
 
@@ -23,10 +22,9 @@ async function bootstrap() {
   const PORT = Number(process.env.PORT || 3000);
   const isProd = process.env.NODE_ENV === 'production';
 
-  // Run idempotent seed & runtime credential sync in background so startup never blocks
-  initDatabase()
-    .then(() => syncOwnerRuntimeFromDbOrEnv())
-    .catch((err) => console.error('Deferred PostgreSQL initialization warning:', err));
+  // Run idempotent DB schema & Upstox holiday calendar sync in background
+  initDatabase().catch((err) => console.error('Deferred MSSQL initialization warning:', err));
+  refreshReplayCalendarWindow().catch(() => {});
 
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');

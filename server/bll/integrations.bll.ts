@@ -14,12 +14,14 @@ import {
   authorizeUpstoxWsFeedV3,
   createOAuthLoginUrl,
   exchangeUpstoxAuthCode,
+  fetchUpstoxTradingDates,
   getUpstoxStatus,
   requestUpstoxAccessTokenV3,
   updateUpstoxRuntimeConfig,
   verifyUpstoxTokenHealth,
 } from '../upstoxService.ts';
-import { TradeMode, UserRole } from '../../shared/enums.ts';
+import { getUpstoxCalendarInfo, type MarketWindowInput } from '../instruments.ts';
+import { TradeMode } from '../../shared/enums.ts';
 
 export class IntegrationsBll {
   async authorizeWsV3() {
@@ -27,9 +29,6 @@ export class IntegrationsBll {
   }
 
   async getUpstoxStatusForUser(u: PublicAuthUser) {
-    if (u.role === UserRole.OWNER) {
-      return getUpstoxStatus();
-    }
     const integ = await getUserIntegrationsMasked(u.id, u.role, u.replay_unlocked);
     return {
       paper_trading_only: true,
@@ -106,23 +105,35 @@ export class IntegrationsBll {
     return { status: 'success', accepted };
   }
 
-  async syncLiveUpstoxMarket(userId: number) {
-    return refreshLiveUpstoxMarketData(userId);
+  async syncLiveUpstoxMarket(userId: number, windowInput?: MarketWindowInput) {
+    return refreshLiveUpstoxMarketData(userId, windowInput);
+  }
+
+  async getTradingDays(windowInput?: MarketWindowInput) {
+    const { window, calendar_source } = await fetchUpstoxTradingDates(windowInput);
+    const cal = getUpstoxCalendarInfo();
+    return {
+      ...window,
+      calendar_source,
+      holidays_synced: cal.synced,
+      holidays_synced_at: cal.synced_at,
+    };
   }
 
   async getTelegramStatusForUser(u: PublicAuthUser) {
-    if (u.role !== UserRole.OWNER) {
-      return {
-        configured: false,
-        has_bot_token: false,
-        bot_token_masked: '',
-        chat_id_masked: '',
-        polling_active: false,
-        last_update_id: 0,
-        logs: [],
-      };
-    }
-    return getTelegramStatus();
+    const [integ, rt] = await Promise.all([
+      getUserIntegrationsMasked(u.id, u.role, u.replay_unlocked),
+      getTelegramStatus(),
+    ]);
+    return {
+      configured: integ.has_telegram,
+      has_bot_token: integ.has_telegram,
+      bot_token_masked: integ.telegram_bot_token_masked,
+      chat_id_masked: integ.telegram_chat_id_masked,
+      polling_active: integ.has_telegram && rt.polling_active,
+      last_update_id: integ.has_telegram ? rt.last_update_id : 0,
+      logs: integ.has_telegram ? rt.logs : [],
+    };
   }
 
   async updateTelegram(botToken?: string, chatId?: string) {
