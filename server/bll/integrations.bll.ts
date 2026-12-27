@@ -1,4 +1,4 @@
-import { getUserIntegrationsMasked, type PublicAuthUser } from '../auth.ts';
+import { getUserIntegrationsMasked, saveUserIntegrations, type PublicAuthUser } from '../auth.ts';
 import { tradingDal } from '../dal/trading.dal.ts';
 import { broadcast, getTodayNetStats, refreshLiveUpstoxMarketData } from '../paperEngine.ts';
 import {
@@ -15,6 +15,7 @@ import {
   createOAuthLoginUrl,
   exchangeUpstoxAuthCode,
   fetchUpstoxTradingDates,
+  getUpstoxRuntimeAccessToken,
   getUpstoxStatus,
   requestUpstoxAccessTokenV3,
   updateUpstoxRuntimeConfig,
@@ -64,10 +65,17 @@ export class IntegrationsBll {
     return createOAuthLoginUrl(redirectUri);
   }
 
-  async exchangeUpstoxCode(userId: number, code: string, state?: string, redirectUri?: string) {
+  async exchangeUpstoxCode(u: PublicAuthUser, code: string, state?: string, redirectUri?: string) {
     if (!code) throw new Error('Authorization code is required.');
     const status = await exchangeUpstoxAuthCode(code, state, redirectUri);
-    await tradingDal.insertDecision('UPSTOX_TOKEN', '', null, 'Generated fresh Upstox access token via OAuth v2 code exchange.', TradeMode.LIVE, userId);
+    const tok = getUpstoxRuntimeAccessToken();
+    if (tok) {
+      await saveUserIntegrations(u.id, u.role, u.replay_unlocked, {
+        upstox_access_token: tok,
+        upstox_redirect_uri: redirectUri,
+      });
+    }
+    await tradingDal.insertDecision('UPSTOX_TOKEN', '', null, 'Generated fresh Upstox access token via OAuth v2 code exchange.', TradeMode.LIVE, u.id);
     return status;
   }
 

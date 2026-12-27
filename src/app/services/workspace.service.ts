@@ -2,13 +2,35 @@ import { Injectable, inject, signal } from '@angular/core';
 import { ApiService } from './api.service';
 import type { NavTab, OverviewPayload } from '../models/trading.models';
 
+const SESSION_TAB_KEY = 'arthapaper_tab';
+
+function readStoredTab(): NavTab | null {
+  try {
+    if (typeof sessionStorage === 'undefined') return null;
+    const val = (sessionStorage.getItem(SESSION_TAB_KEY) || '').trim();
+    return val ? (val as NavTab) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredTab(tab: NavTab | null): void {
+  try {
+    if (typeof sessionStorage === 'undefined') return;
+    if (tab) sessionStorage.setItem(SESSION_TAB_KEY, tab);
+    else sessionStorage.removeItem(SESSION_TAB_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
 @Injectable({
   providedIn: 'root',
 })
 export class WorkspaceService {
   private readonly api = inject(ApiService);
 
-  readonly activeTab = signal<NavTab>('overview');
+  readonly activeTab = signal<NavTab>(readStoredTab() || 'overview');
   readonly selectedSymbol = signal<string>('RELIANCE');
   readonly overview = signal<OverviewPayload | null>(null);
   readonly error = signal<string | null>(null);
@@ -33,10 +55,11 @@ export class WorkspaceService {
       this.selectedSymbol.set(symbol);
     }
     this.activeTab.set(next);
+    writeStoredTab(next);
   }
 
   async fetchOverview(): Promise<void> {
-    if (!this.api.getAuthToken()) return;
+    if (!this.api.hasSession()) return;
     try {
       const data = await this.api.request<OverviewPayload>('/api/overview');
       this.overview.set(data);
@@ -49,7 +72,7 @@ export class WorkspaceService {
 
   connectStream(): void {
     this.disconnectStream();
-    if (!this.api.getAuthToken()) return;
+    if (!this.api.hasSession()) return;
     const ctrl = new AbortController();
     this.streamCtrl = ctrl;
     let closed = false;
@@ -68,6 +91,7 @@ export class WorkspaceService {
     const run = async () => {
       try {
         const resp = await fetch('/api/stream', {
+          credentials: 'include',
           headers: this.api.getAuthHeaders(),
           signal: ctrl.signal,
         });
@@ -120,5 +144,6 @@ export class WorkspaceService {
     this.overview.set(null);
     this.error.set(null);
     this.activeTab.set('overview');
+    writeStoredTab(null);
   }
 }

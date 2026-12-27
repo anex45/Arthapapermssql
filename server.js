@@ -2217,6 +2217,9 @@ var runtimeAccessToken = "";
 var runtimeApiKey = "";
 var runtimeApiSecret = "";
 var runtimeRedirectUri = "";
+function getUpstoxRuntimeAccessToken() {
+  return runtimeAccessToken;
+}
 function maskToken(tok) {
   if (!tok || tok.length < 16) return tok ? "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022" : "";
   return `${tok.slice(0, 6)}\u2022\u2022\u2022\u2022${tok.slice(-4)}`;
@@ -3917,7 +3920,7 @@ async function getUserIntegrationsMasked(userId, _role, replayUnlocked) {
   const dbTgBot = decryptSecret(row?.telegramBotTokenEnc || "");
   const dbTgChat = decryptSecret(row?.telegramChatIdEnc || "");
   const hasAnyDbUpstox = Boolean(
-    row?.upstoxAccessTokenEnc || row?.upstoxApiKeyEnc || row?.upstoxApiSecretEnc || row?.upstoxRedirectUri
+    row?.upstoxAccessTokenEnc || row?.upstoxApiKeyEnc || row?.upstoxApiSecretEnc || row?.upstoxRedirectUri || row?.upstoxTokenMasked || row?.upstoxUserId
   );
   const hasDbUpstox = Boolean(row?.upstoxAccessTokenEnc || row?.upstoxApiKeyEnc);
   const meta = dbUpstoxTok ? decodeJwtMeta(dbUpstoxTok) : { userId: "", expIso: "", expired: true, remainingMinutes: 0 };
@@ -3926,7 +3929,9 @@ async function getUserIntegrationsMasked(userId, _role, replayUnlocked) {
   const hasUpstoxApiSecret = Boolean(row?.upstoxApiSecretEnc);
   const hasUpstox = hasDbUpstox;
   const upstoxSource = hasAnyDbUpstox ? "db" : "none";
-  const hasAnyDbTg = Boolean(row?.telegramBotTokenEnc || row?.telegramChatIdEnc);
+  const hasAnyDbTg = Boolean(
+    row?.telegramBotTokenEnc || row?.telegramChatIdEnc || row?.telegramBotTokenMasked || row?.telegramChatIdMasked
+  );
   const hasDbTg = Boolean(row?.telegramBotTokenEnc && row?.telegramChatIdEnc);
   const hasTelegram = hasDbTg;
   const telegramSource = hasAnyDbTg ? "db" : "none";
@@ -4084,14 +4089,27 @@ async function revokeJwt(jti, exp) {
   await updateUpstoxRuntimeConfig({ replace: true });
   await updateTelegramConfig("", "", true);
 }
+function readCookieValue(cookieHeader, name) {
+  if (!cookieHeader) return "";
+  for (const part of cookieHeader.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx <= 0) continue;
+    const k = part.slice(0, idx).trim();
+    if (k === name) {
+      return decodeURIComponent(part.slice(idx + 1).trim());
+    }
+  }
+  return "";
+}
 function requireJwt(req, res, next) {
   const header = req.headers.authorization || "";
   const match = /^Bearer\s+(.+)$/i.exec(header);
-  if (!match) {
+  const rawToken = match ? match[1].trim() : readCookieValue(req.headers.cookie, "arthapaper_jwt");
+  if (!rawToken) {
     res.status(401).json({ error: "Authentication required. Please sign in." });
     return;
   }
-  const claims = verifyJwt(match[1].trim());
+  const claims = verifyJwt(rawToken);
   if (!claims) {
     res.status(401).json({ error: "Session expired or invalid. Please sign in again." });
     return;
@@ -4303,6 +4321,25 @@ var VALID_ALERT_CONDITIONS = [
 ];
 
 // server/controllers/auth.controller.ts
+function cookieOptions(req) {
+  const proto = String(req.headers["x-forwarded-proto"] || "").split(",")[0].trim().toLowerCase();
+  const isSecure = req.secure || proto === "https";
+  return {
+    httpOnly: true,
+    path: "/",
+    sameSite: isSecure ? "none" : "lax",
+    secure: isSecure
+  };
+}
+function setSessionCookie(req, res, token) {
+  res.cookie("arthapaper_jwt", token, {
+    ...cookieOptions(req),
+    maxAge: 7 * 24 * 60 * 60 * 1e3
+  });
+}
+function clearSessionCookie(req, res) {
+  res.clearCookie("arthapaper_jwt", cookieOptions(req));
+}
 var AuthController = class {
   async status(_req, res) {
     res.json(await authBll.getStatus());
@@ -4319,6 +4356,7 @@ var AuthController = class {
         display_name: typeof req.body?.display_name === "string" ? req.body.display_name : void 0,
         email: typeof req.body?.email === "string" ? req.body.email : void 0
       });
+      setSessionCookie(req, res, result.token);
       res.status(201).json(result);
     } catch (err) {
       const status = err && typeof err === "object" && "status" in err && typeof err.status === "number" ? err.status : 400;
@@ -4335,6 +4373,7 @@ var AuthController = class {
         username: String(req.body?.username || ""),
         password: String(req.body?.password || "")
       });
+      setSessionCookie(req, res, result.token);
       res.json(result);
     } catch (err) {
       res.status(401).json({ error: err instanceof Error ? err.message : "Sign-in failed." });
@@ -4346,6 +4385,7 @@ var AuthController = class {
   }
   async logout(req, res) {
     const u = req.authUser;
+    clearSessionCookie(req, res);
     res.json(await authBll.logout(u.jti, u.exp));
   }
   async unlockReplay(req, res) {
@@ -6885,10 +6925,17 @@ var IntegrationsBll = class {
   async getUpstoxOAuthUrl(redirectUri) {
     return createOAuthLoginUrl(redirectUri);
   }
-  async exchangeUpstoxCode(userId, code, state, redirectUri) {
+  async exchangeUpstoxCode(u, code, state, redirectUri) {
     if (!code) throw new Error("Authorization code is required.");
     const status = await exchangeUpstoxAuthCode(code, state, redirectUri);
-    await tradingDal.insertDecision("UPSTOX_TOKEN", "", null, "Generated fresh Upstox access token via OAuth v2 code exchange.", "live" /* LIVE */, userId);
+    const tok = getUpstoxRuntimeAccessToken();
+    if (tok) {
+      await saveUserIntegrations(u.id, u.role, u.replay_unlocked, {
+        upstox_access_token: tok,
+        upstox_redirect_uri: redirectUri
+      });
+    }
+    await tradingDal.insertDecision("UPSTOX_TOKEN", "", null, "Generated fresh Upstox access token via OAuth v2 code exchange.", "live" /* LIVE */, u.id);
     return status;
   }
   async handleUpstoxCallback(code, state) {
@@ -6993,10 +7040,10 @@ var IntegrationsController = class {
     res.json(await integrationsBll.getUpstoxOAuthUrl(req.body?.redirect_uri));
   }
   async exchangeUpstoxCode(req, res) {
-    const uid = req.authUser.id;
+    const u = req.authUser;
     res.json(
       await integrationsBll.exchangeUpstoxCode(
-        uid,
+        u,
         String(req.body?.code || ""),
         req.body?.state,
         req.body?.redirect_uri

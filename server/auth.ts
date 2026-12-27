@@ -131,7 +131,9 @@ export async function getUserIntegrationsMasked(
     row?.upstoxAccessTokenEnc ||
       row?.upstoxApiKeyEnc ||
       row?.upstoxApiSecretEnc ||
-      row?.upstoxRedirectUri
+      row?.upstoxRedirectUri ||
+      row?.upstoxTokenMasked ||
+      row?.upstoxUserId
   );
   const hasDbUpstox = Boolean(row?.upstoxAccessTokenEnc || row?.upstoxApiKeyEnc);
   const meta = dbUpstoxTok
@@ -145,7 +147,12 @@ export async function getUserIntegrationsMasked(
 
   const upstoxSource: 'db' | 'owner_env' | 'none' = hasAnyDbUpstox ? 'db' : 'none';
 
-  const hasAnyDbTg = Boolean(row?.telegramBotTokenEnc || row?.telegramChatIdEnc);
+  const hasAnyDbTg = Boolean(
+    row?.telegramBotTokenEnc ||
+      row?.telegramChatIdEnc ||
+      row?.telegramBotTokenMasked ||
+      row?.telegramChatIdMasked
+  );
   const hasDbTg = Boolean(row?.telegramBotTokenEnc && row?.telegramChatIdEnc);
   const hasTelegram = hasDbTg;
   const telegramSource: 'db' | 'owner_env' | 'none' = hasAnyDbTg ? 'db' : 'none';
@@ -350,14 +357,28 @@ export async function revokeJwt(jti: string, exp: number) {
   await updateTelegramConfig('', '', true);
 }
 
+function readCookieValue(cookieHeader: string | undefined, name: string): string {
+  if (!cookieHeader) return '';
+  for (const part of cookieHeader.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    const k = part.slice(0, idx).trim();
+    if (k === name) {
+      return decodeURIComponent(part.slice(idx + 1).trim());
+    }
+  }
+  return '';
+}
+
 export function requireJwt(req: AuthRequest, res: Response, next: NextFunction) {
   const header = req.headers.authorization || '';
   const match = /^Bearer\s+(.+)$/i.exec(header);
-  if (!match) {
+  const rawToken = match ? match[1].trim() : readCookieValue(req.headers.cookie, 'arthapaper_jwt');
+  if (!rawToken) {
     res.status(401).json({ error: 'Authentication required. Please sign in.' });
     return;
   }
-  const claims = verifyJwt(match[1].trim());
+  const claims = verifyJwt(rawToken);
   if (!claims) {
     res.status(401).json({ error: 'Session expired or invalid. Please sign in again.' });
     return;

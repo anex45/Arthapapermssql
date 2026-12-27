@@ -11,6 +11,7 @@ export class AuthService {
   readonly authStatus = signal<AuthStatus | null>(null);
   readonly authChecked = signal<boolean>(false);
   readonly authUser = signal<AuthUser | null>(null);
+  readonly integrations = signal<UserIntegrationsMasked | null>(null);
   readonly darkMode = signal<boolean>(this.readInitialTheme());
 
   constructor() {
@@ -44,6 +45,32 @@ export class AuthService {
     this.applyThemeClass(next);
   }
 
+  async bootstrapAuth(): Promise<AuthUser | null> {
+    try {
+      const [statusRes, meRes] = await Promise.allSettled([
+        this.api.request<AuthStatus>('/api/auth/status'),
+        this.api.request<{ user: AuthUser; integrations: UserIntegrationsMasked }>('/api/auth/me', undefined, true),
+      ]);
+      if (statusRes.status === 'fulfilled') {
+        this.authStatus.set(statusRes.value);
+      } else {
+        this.authStatus.set(null);
+      }
+      if (meRes.status === 'fulfilled' && meRes.value?.user) {
+        this.api.setCookieSession(true);
+        this.authUser.set(meRes.value.user);
+        this.integrations.set(meRes.value.integrations || null);
+        return meRes.value.user;
+      }
+      this.api.setAuthToken('');
+      this.authUser.set(null);
+      this.integrations.set(null);
+      return null;
+    } finally {
+      this.authChecked.set(true);
+    }
+  }
+
   async refreshAuthStatus(): Promise<void> {
     try {
       const st = await this.api.request<AuthStatus>('/api/auth/status');
@@ -56,10 +83,11 @@ export class AuthService {
   }
 
   async refreshAuthMe(): Promise<void> {
-    if (!this.api.getAuthToken()) return;
+    if (!this.api.hasSession()) return;
     try {
       const me = await this.api.request<{ user: AuthUser; integrations: UserIntegrationsMasked }>('/api/auth/me');
       this.authUser.set(me.user);
+      this.integrations.set(me.integrations || null);
     } catch {
       // handled by unauthorized handler
     }
@@ -77,6 +105,8 @@ export class AuthService {
       throw new Error('Invalid sign-in response from server.');
     }
     this.api.setAuthToken(res.token);
+    this.api.setCookieSession(true);
+    this.integrations.set(res.integrations || null);
     return res.user;
   }
 
@@ -97,6 +127,8 @@ export class AuthService {
       throw new Error('Invalid registration response from server.');
     }
     this.api.setAuthToken(res.token);
+    this.api.setCookieSession(true);
+    this.integrations.set(res.integrations || null);
     return res.user;
   }
 
@@ -114,6 +146,7 @@ export class AuthService {
     }
     this.api.setAuthToken('');
     this.authUser.set(null);
+    this.integrations.set(null);
     await this.refreshAuthStatus();
   }
 }

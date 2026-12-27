@@ -1,19 +1,51 @@
 import { Injectable } from '@angular/core';
 
+const SESSION_TOKEN_KEY = 'arthapaper_jwt';
+
+function readStoredToken(): string {
+  try {
+    return typeof sessionStorage !== 'undefined' ? (sessionStorage.getItem(SESSION_TOKEN_KEY) || '').trim() : '';
+  } catch {
+    return '';
+  }
+}
+
+function writeStoredToken(token: string): void {
+  try {
+    if (typeof sessionStorage === 'undefined') return;
+    if (token) sessionStorage.setItem(SESSION_TOKEN_KEY, token);
+    else sessionStorage.removeItem(SESSION_TOKEN_KEY);
+  } catch {
+    // ignore storage restrictions
+  }
+}
+
 @Injectable({
   providedIn: 'root',
 })
 export class ApiService {
-  // JWT is held strictly in JS memory (never localStorage/sessionStorage)
-  private inMemoryToken = '';
+  private inMemoryToken = readStoredToken();
+  private cookieSessionActive = false;
   private onUnauthorized: (() => void) | null = null;
 
   setAuthToken(token: string): void {
     this.inMemoryToken = token.trim();
+    writeStoredToken(this.inMemoryToken);
+    if (!this.inMemoryToken) {
+      this.cookieSessionActive = false;
+    }
+  }
+
+  setCookieSession(active: boolean): void {
+    this.cookieSessionActive = active;
   }
 
   getAuthToken(): string {
     return this.inMemoryToken;
+  }
+
+  hasSession(): boolean {
+    return Boolean(this.inMemoryToken) || this.cookieSessionActive;
   }
 
   getAuthHeaders(): Record<string, string> {
@@ -26,7 +58,8 @@ export class ApiService {
 
   async request<T = Record<string, unknown>>(
     url: string,
-    options?: RequestInit
+    options?: RequestInit,
+    silentUnauthorized = false
   ): Promise<T> {
     const mergedHeaders: Record<string, string> = {
       'Content-Type': 'application/json',
@@ -35,6 +68,7 @@ export class ApiService {
     };
     const resp = await fetch(url, {
       ...options,
+      credentials: 'include',
       headers: mergedHeaders,
     });
     const text = await resp.text();
@@ -50,12 +84,14 @@ export class ApiService {
     if (!resp.ok) {
       if (
         resp.status === 401 &&
-        this.inMemoryToken &&
         !url.startsWith('/api/auth/login') &&
         !url.startsWith('/api/auth/register')
       ) {
-        this.inMemoryToken = '';
-        this.onUnauthorized?.();
+        const hadSession = this.hasSession();
+        this.setAuthToken('');
+        if (hadSession && !silentUnauthorized) {
+          this.onUnauthorized?.();
+        }
       }
       const errMsg = (data as { error?: string })?.error || `Request failed (${resp.status})`;
       throw new Error(errMsg);
@@ -68,11 +104,12 @@ export class ApiService {
 
   async download(url: string, filename: string): Promise<void> {
     const resp = await fetch(url, {
+      credentials: 'include',
       headers: this.getAuthHeaders(),
     });
     if (!resp.ok) {
-      if (resp.status === 401 && this.inMemoryToken) {
-        this.inMemoryToken = '';
+      if (resp.status === 401 && this.hasSession()) {
+        this.setAuthToken('');
         this.onUnauthorized?.();
       }
       const txt = await resp.text().catch(() => '');

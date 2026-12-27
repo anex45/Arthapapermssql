@@ -3,6 +3,28 @@ import type { AuthRequest } from '../auth.ts';
 import { authBll } from '../bll/auth.bll.ts';
 import { IntegrationKind } from '../../shared/enums.ts';
 
+function cookieOptions(req: Request) {
+  const proto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
+  const isSecure = req.secure || proto === 'https';
+  return {
+    httpOnly: true,
+    path: '/',
+    sameSite: (isSecure ? 'none' : 'lax') as 'none' | 'lax',
+    secure: isSecure,
+  };
+}
+
+function setSessionCookie(req: Request, res: Response, token: string) {
+  res.cookie('arthapaper_jwt', token, {
+    ...cookieOptions(req),
+    maxAge: 7 * 24 * 60 * 60 * 1000,
+  });
+}
+
+function clearSessionCookie(req: Request, res: Response) {
+  res.clearCookie('arthapaper_jwt', cookieOptions(req));
+}
+
 export class AuthController {
   async status(_req: Request, res: Response) {
     res.json(await authBll.getStatus());
@@ -20,6 +42,7 @@ export class AuthController {
         display_name: typeof req.body?.display_name === 'string' ? req.body.display_name : undefined,
         email: typeof req.body?.email === 'string' ? req.body.email : undefined,
       });
+      setSessionCookie(req, res, result.token);
       res.status(201).json(result);
     } catch (err) {
       const status =
@@ -40,6 +63,7 @@ export class AuthController {
         username: String(req.body?.username || ''),
         password: String(req.body?.password || ''),
       });
+      setSessionCookie(req, res, result.token);
       res.json(result);
     } catch (err) {
       res.status(401).json({ error: err instanceof Error ? err.message : 'Sign-in failed.' });
@@ -53,6 +77,7 @@ export class AuthController {
 
   async logout(req: Request, res: Response) {
     const u = (req as AuthRequest).authUser!;
+    clearSessionCookie(req, res);
     res.json(await authBll.logout(u.jti, u.exp));
   }
 

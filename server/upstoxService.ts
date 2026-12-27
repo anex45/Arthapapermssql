@@ -20,6 +20,10 @@ let runtimeApiKey = '';
 let runtimeApiSecret = '';
 let runtimeRedirectUri = '';
 
+export function getUpstoxRuntimeAccessToken(): string {
+  return runtimeAccessToken;
+}
+
 function maskToken(tok: string): string {
   if (!tok || tok.length < 16) return tok ? '••••••••' : '';
   return `${tok.slice(0, 6)}••••${tok.slice(-4)}`;

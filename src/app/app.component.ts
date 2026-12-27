@@ -194,11 +194,19 @@ export class AppComponent implements OnInit, OnDestroy {
   ngOnInit(): void {
     this.api.setUnauthorizedHandler(() => {
       this.auth.authUser.set(null);
+      this.auth.integrations.set(null);
       this.workspace.clearWorkspace();
       void this.auth.refreshAuthStatus();
       this.workspace.showToast('Session expired. Please sign in again.', true);
     });
-    void this.auth.refreshAuthStatus();
+    void this.bootstrapSession();
+  }
+
+  private async bootstrapSession(): Promise<void> {
+    const user = await this.auth.bootstrapAuth();
+    if (user) {
+      this.handleAuthenticated(user, true);
+    }
   }
 
   ngOnDestroy(): void {
@@ -214,9 +222,11 @@ export class AppComponent implements OnInit, OnDestroy {
     }
   }
 
-  handleAuthenticated(user: AuthUser): void {
+  handleAuthenticated(user: AuthUser, preserveTab = false): void {
     this.auth.authUser.set(user);
-    this.workspace.activeTab.set(user.integration_ready ? 'overview' : 'integrations');
+    if (!preserveTab || !PALETTE_ITEMS.some((p) => p.id === this.workspace.activeTab())) {
+      this.workspace.navigate(user.integration_ready ? 'overview' : 'integrations');
+    }
     void this.auth.refreshAuthStatus();
     this.workspace.connectStream();
     void this.workspace.fetchOverview();

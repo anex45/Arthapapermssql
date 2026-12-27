@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component, EventEmitter, Input, OnChanges, OnInit, Output, SimpleChanges, inject } from '@angular/core';
+import { ChangeDetectorRef, Component, EventEmitter, Input, OnChanges, OnInit, Output, SimpleChanges, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
   CheckCircle2,
@@ -13,6 +13,7 @@ import {
   Users,
 } from 'lucide-angular';
 import { ApiService } from '../../services/api.service';
+import { AuthService } from '../../services/auth.service';
 import type { AuthUser, UpstoxStatus, UserIntegrationsMasked } from '../../models/trading.models';
 
 interface TelegramStatus {
@@ -39,6 +40,9 @@ interface TelegramStatus {
 })
 export class IntegrationsViewComponent implements OnInit, OnChanges {
   private readonly api = inject(ApiService);
+  private readonly authService = inject(AuthService);
+  private readonly cdr = inject(ChangeDetectorRef);
+  private loadSeq = 0;
 
   readonly CheckCircle2Icon = CheckCircle2;
   readonly DatabaseIcon = Database;
@@ -82,31 +86,34 @@ export class IntegrationsViewComponent implements OnInit, OnChanges {
 
   get hasUpstoxSavedInDb(): boolean {
     const mi = this.myInteg;
+    if (!mi) return Boolean(this.authUser?.has_upstox);
     return Boolean(
-      mi &&
-        (mi.upstox_source === 'db' ||
-          mi.has_upstox ||
-          mi.has_upstox_token ||
-          mi.has_upstox_api_key ||
-          mi.has_upstox_api_secret ||
-          Boolean(mi.upstox_redirect_uri))
+      mi.upstox_source === 'db' ||
+        mi.has_upstox ||
+        mi.has_upstox_token ||
+        mi.has_upstox_api_key ||
+        mi.has_upstox_api_secret ||
+        Boolean(mi.upstox_redirect_uri) ||
+        Boolean(mi.upstox_token_masked) ||
+        Boolean(mi.upstox_user_id)
     );
   }
 
   get hasTelegramSavedInDb(): boolean {
     const mi = this.myInteg;
+    if (!mi) return Boolean(this.authUser?.has_telegram);
     return Boolean(
-      mi &&
-        (mi.telegram_source === 'db' ||
-          mi.has_telegram ||
-          Boolean(mi.telegram_bot_token_masked) ||
-          Boolean(mi.telegram_chat_id_masked))
+      mi.telegram_source === 'db' ||
+        mi.has_telegram ||
+        Boolean(mi.telegram_bot_token_masked) ||
+        Boolean(mi.telegram_chat_id_masked)
     );
   }
 
   get hasMssqlSavedInDb(): boolean {
     const mi = this.myInteg;
-    return Boolean(mi && (mi.mssql_source === 'db' || mi.has_mssql));
+    if (!mi) return Boolean(this.authUser?.has_mssql);
+    return Boolean(mi.mssql_source === 'db' || mi.has_mssql);
   }
 
   get hasAnySavedIntegration(): boolean {
@@ -114,34 +121,60 @@ export class IntegrationsViewComponent implements OnInit, OnChanges {
   }
 
   ngOnInit(): void {
+    const cached = this.authService.integrations();
+    if (cached && !this.myInteg) {
+      this.myInteg = cached;
+    }
     void this.loadStatuses();
   }
 
   ngOnChanges(changes: SimpleChanges): void {
     if (changes['authUser'] && !changes['authUser'].firstChange) {
-      void this.loadStatuses();
+      const prev = changes['authUser'].previousValue as AuthUser | undefined;
+      const curr = changes['authUser'].currentValue as AuthUser | undefined;
+      if (prev?.id !== curr?.id) {
+        this.myInteg = this.authService.integrations();
+        void this.loadStatuses();
+      }
     }
   }
 
   async loadStatuses(): Promise<void> {
+    const seq = ++this.loadSeq;
     try {
-      const [mine, u, t] = await Promise.all([
+      const [mineRes, upstoxRes, tgRes] = await Promise.allSettled([
         this.api.request<UserIntegrationsMasked>('/api/user/integrations'),
         this.api.request<UpstoxStatus>('/api/upstox/status'),
         this.api.request<TelegramStatus>('/api/telegram/status'),
       ]);
-      this.myInteg = mine;
-      this.upstox = u;
-      this.telegram = t;
-      if (!this.myUpstoxRedirect && (mine.upstox_redirect_uri || u.redirect_uri)) {
-        this.myUpstoxRedirect = mine.upstox_redirect_uri || u.redirect_uri;
+      if (seq !== this.loadSeq) return;
+
+      if (mineRes.status === 'fulfilled') {
+        this.myInteg = mineRes.value;
+        this.authService.integrations.set(mineRes.value);
+      } else {
+        this.toast.emit({ msg: (mineRes.reason as Error)?.message || 'Failed to load saved credentials.', isError: true });
+      }
+      if (upstoxRes.status === 'fulfilled') {
+        this.upstox = upstoxRes.value;
+      }
+      if (tgRes.status === 'fulfilled') {
+        this.telegram = tgRes.value;
+      }
+
+      const redirect = this.myInteg?.upstox_redirect_uri || this.upstox?.redirect_uri || '';
+      if (!this.myUpstoxRedirect && redirect) {
+        this.myUpstoxRedirect = redirect;
       }
       if (this.isOwner) {
         const usersRes = await this.api
           .request<{ users: AuthUser[] }>('/api/auth/users')
           .catch(() => ({ users: [] }));
-        this.usersList = usersRes.users;
+        if (seq === this.loadSeq) {
+          this.usersList = usersRes.users;
+        }
       }
+      this.cdr.markForCheck();
     } catch (err) {
       this.toast.emit({ msg: (err as Error).message, isError: true });
     }
@@ -176,13 +209,16 @@ export class IntegrationsViewComponent implements OnInit, OnChanges {
           mssql_connection_string: this.myMssql || undefined,
         }),
       });
+      this.loadSeq++;
       this.myInteg = updated;
+      this.authService.integrations.set(updated);
       this.myUpstoxToken = '';
       this.myUpstoxKey = '';
       this.myUpstoxSecret = '';
       this.myTgBot = '';
       this.myTgChat = '';
       this.myMssql = '';
+      this.cdr.markForCheck();
       await this.loadStatuses();
       this.userRefresh.emit();
       this.refresh.emit();
@@ -191,6 +227,7 @@ export class IntegrationsViewComponent implements OnInit, OnChanges {
       this.toast.emit({ msg: (err as Error).message, isError: true });
     } finally {
       this.savingVault = false;
+      this.cdr.markForCheck();
     }
   }
 
@@ -199,7 +236,9 @@ export class IntegrationsViewComponent implements OnInit, OnChanges {
       const updated = await this.api.request<UserIntegrationsMasked>(`/api/user/integrations/${kind}`, {
         method: 'DELETE',
       });
+      this.loadSeq++;
       this.myInteg = updated;
+      this.authService.integrations.set(updated);
       if (kind === 'upstox') {
         this.myUpstoxToken = '';
         this.myUpstoxKey = '';
@@ -214,6 +253,7 @@ export class IntegrationsViewComponent implements OnInit, OnChanges {
         this.myMssql = '';
       }
       this.confirmingClearAll = false;
+      this.cdr.markForCheck();
       await this.loadStatuses();
       this.userRefresh.emit();
       this.refresh.emit();
@@ -229,7 +269,9 @@ export class IntegrationsViewComponent implements OnInit, OnChanges {
       const updated = await this.api.request<UserIntegrationsMasked>('/api/user/integrations', {
         method: 'DELETE',
       });
+      this.loadSeq++;
       this.myInteg = updated;
+      this.authService.integrations.set(updated);
       this.myUpstoxToken = '';
       this.myUpstoxKey = '';
       this.myUpstoxSecret = '';
@@ -240,6 +282,7 @@ export class IntegrationsViewComponent implements OnInit, OnChanges {
       this.oauthUrl = '';
       this.authCode = '';
       this.confirmingClearAll = false;
+      this.cdr.markForCheck();
       await this.loadStatuses();
       this.userRefresh.emit();
       this.refresh.emit();
@@ -248,6 +291,7 @@ export class IntegrationsViewComponent implements OnInit, OnChanges {
       this.toast.emit({ msg: (err as Error).message, isError: true });
     } finally {
       this.deletingAll = false;
+      this.cdr.markForCheck();
     }
   }
 
@@ -261,6 +305,7 @@ export class IntegrationsViewComponent implements OnInit, OnChanges {
       }>('/api/upstox/verify', { method: 'POST' });
       this.upstox = res.status;
       this.refresh.emit();
+      this.cdr.markForCheck();
       this.toast.emit({
         msg: res.ok
           ? `Upstox token valid (${res.profile?.user_name || res.status.user_id}).`
@@ -291,6 +336,7 @@ export class IntegrationsViewComponent implements OnInit, OnChanges {
         body: JSON.stringify({ redirect_uri: this.myUpstoxRedirect }),
       });
       this.oauthUrl = res.loginUrl;
+      this.cdr.markForCheck();
       this.toast.emit({ msg: 'Generated Upstox v2 OAuth login URL.' });
     } catch (err) {
       this.toast.emit({ msg: (err as Error).message, isError: true });
@@ -305,7 +351,10 @@ export class IntegrationsViewComponent implements OnInit, OnChanges {
       });
       this.upstox = u;
       this.authCode = '';
+      await this.loadStatuses();
+      this.userRefresh.emit();
       this.refresh.emit();
+      this.cdr.markForCheck();
       this.toast.emit({ msg: 'Exchanged auth code for fresh Upstox access token.' });
     } catch (err) {
       this.toast.emit({ msg: (err as Error).message, isError: true });

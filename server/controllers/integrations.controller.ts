@@ -32,10 +32,10 @@ export class IntegrationsController {
   }
 
   async exchangeUpstoxCode(req: Request, res: Response) {
-    const uid = (req as AuthRequest).authUser!.id;
+    const u = (req as AuthRequest).authUser!;
     res.json(
       await integrationsBll.exchangeUpstoxCode(
-        uid,
+        u,
         String(req.body?.code || ''),
         req.body?.state,
         req.body?.redirect_uri
