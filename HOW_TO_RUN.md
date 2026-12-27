@@ -1,6 +1,6 @@
 # How to Run arthapaper-msssql Locally
 
-**arthapaper-msssql** is a single-server full-stack application combining **Express + Vite (Angular 21) + Microsoft SQL Server (MSSQL) + Python 3.11 + Firebase Google Auth**.
+**arthapaper-msssql** is a single-server full-stack application combining **Express + Vite (Angular 21) + Microsoft SQL Server (MSSQL) + Python 3.11 + Native Database JWT Auth**.
 
 > **Safety Notice:** `PAPER_TRADING_ONLY=true` is enforced in code and environment defaults. There are **no live broker order placement endpoints** anywhere in the repository.
 
@@ -59,19 +59,17 @@ Configure the single `MSSQL_CONNECTION_STRING` in `.env`:
 
 ---
 
-## 2. Authentication & Signing In Locally
+## 2. Authentication & Signing In Locally (Database + JWT)
 
-arthapaper-msssql supports two independent authentication flows:
+arthapaper-msssql uses native database-backed authentication with industry-standard HS256 JWT tokens:
 
-1. **Username + Password (Works 100% Offline / Locally):**
+1. **Username + Password (Works 100% Offline & Locally):**
    - Click **Create an account** on `http://localhost:3000`.
-   - The first account registered automatically receives the `owner` role.
-   - Requires zero external services.
-
-2. **Google Sign-In (Firebase Auth):**
-   - Uses the pre-configured `firebase-applet-config.json` in the project root.
-   - To use Google popup login from `localhost:3000`, ensure `localhost` is added to your **Firebase Console -> Authentication -> Settings -> Authorized domains** (enabled by default on Firebase projects).
-   - Server-side token verification verifies signatures against Google public certs over HTTPS.
+   - Choose any username (at least 3 characters) and password (at least 8 characters).
+   - The first account registered automatically receives the `owner` role with full administrative privileges.
+   - All passwords are securely hashed using `scrypt` with unique random salts and verified with constant-time comparison.
+   - Subsequent requests authenticate with a signed HMAC-SHA256 JWT Bearer token kept in memory and checked against `dbo.revoked_jtis` on every protected request.
+   - Zero external third-party auth dependencies, popups, or cloud redirect domains required.
 
 ---
 

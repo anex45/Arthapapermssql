@@ -1,5 +1,5 @@
-import { asc, count, eq, sql } from 'drizzle-orm';
-import { db } from '../src/db/index.ts';
+import { asc, count, eq } from 'drizzle-orm';
+import { db, ensureMssqlReady, isMssqlConnected } from '../src/db/index.ts';
 import {
   dailyRoutines,
   decisionLogs,
@@ -16,10 +16,15 @@ import {
 } from '../src/db/schema.ts';
 
 export { db };
+export function getDbDisplayPath(): string {
+  return isMssqlConnected()
+    ? 'Microsoft SQL Server (MSSQL · dbo)'
+    : 'In-Memory Fallback (set MSSQL_CONNECTION_STRING locally)';
+}
 const _mssqlConn = process.env['MSSQL_CONNECTION_STRING']?.trim() ?? '';
 export const DB_DISPLAY_PATH = _mssqlConn
   ? 'Microsoft SQL Server (MSSQL · dbo)'
-  : 'Microsoft SQL Server (MSSQL In-Memory Fallback)';
+  : 'In-Memory Fallback (set MSSQL_CONNECTION_STRING locally)';
 
 export const DEFAULT_TRACKED_SYMBOLS = ['RELIANCE', 'HDFCBANK', 'ICICIBANK', 'INFY'];
 export const DEFAULT_BUILTIN_STRATEGIES = ['vwap', 'orb', 'ema', 'rsi', 'rvol', 'mean_reversion'] as const;
@@ -141,240 +146,14 @@ export async function ensureUserWorkspaceDefaults(userId: number) {
 }
 
 export async function ensureSchemaTables() {
-  const statements = [
-    sql`CREATE TABLE IF NOT EXISTS "users" (
-      "id" serial PRIMARY KEY NOT NULL,
-      "uid" text NOT NULL UNIQUE,
-      "username" text,
-      "email" text DEFAULT '' NOT NULL,
-      "display_name" text DEFAULT '' NOT NULL,
-      "password_hash" text DEFAULT '' NOT NULL,
-      "password_salt" text DEFAULT '' NOT NULL,
-      "role" text DEFAULT 'user' NOT NULL,
-      "replay_unlocked" boolean DEFAULT false NOT NULL,
-      "created_at" timestamp with time zone DEFAULT now() NOT NULL,
-      "updated_at" timestamp with time zone DEFAULT now() NOT NULL
-    )`,
-    sql`CREATE TABLE IF NOT EXISTS "revoked_jtis" (
-      "jti" text PRIMARY KEY NOT NULL,
-      "expires_at" bigint NOT NULL
-    )`,
-    sql`CREATE TABLE IF NOT EXISTS "integration_state" (
-      "id" integer PRIMARY KEY DEFAULT 1 NOT NULL,
-      "upstox_user_id" text DEFAULT '' NOT NULL,
-      "upstox_token_masked" text DEFAULT '' NOT NULL,
-      "upstox_token_exp" text DEFAULT '' NOT NULL,
-      "upstox_last_status" text DEFAULT 'unverified' NOT NULL,
-      "upstox_last_checked" text DEFAULT '' NOT NULL,
-      "upstox_pending_oauth_state" text DEFAULT '' NOT NULL,
-      "telegram_last_update_id" integer DEFAULT 0 NOT NULL,
-      "telegram_polling_active" boolean DEFAULT false NOT NULL,
-      "updated_at" timestamp with time zone DEFAULT now() NOT NULL
-    )`,
-    sql`CREATE TABLE IF NOT EXISTS "telegram_logs" (
-      "id" serial PRIMARY KEY NOT NULL,
-      "direction" text NOT NULL,
-      "command_or_type" text NOT NULL,
-      "message" text NOT NULL,
-      "status" text NOT NULL,
-      "created_at" timestamp with time zone DEFAULT now() NOT NULL
-    )`,
-    sql`CREATE TABLE IF NOT EXISTS "user_integrations" (
-      "user_id" integer PRIMARY KEY NOT NULL REFERENCES "users"("id") ON DELETE CASCADE,
-      "upstox_access_token_enc" text DEFAULT '' NOT NULL,
-      "upstox_api_key_enc" text DEFAULT '' NOT NULL,
-      "upstox_api_secret_enc" text DEFAULT '' NOT NULL,
-      "upstox_redirect_uri" text DEFAULT '' NOT NULL,
-      "upstox_token_masked" text DEFAULT '' NOT NULL,
-      "upstox_token_exp" text DEFAULT '' NOT NULL,
-      "upstox_user_id" text DEFAULT '' NOT NULL,
-      "upstox_last_status" text DEFAULT 'not_configured' NOT NULL,
-      "telegram_bot_token_enc" text DEFAULT '' NOT NULL,
-      "telegram_chat_id_enc" text DEFAULT '' NOT NULL,
-      "telegram_bot_token_masked" text DEFAULT '' NOT NULL,
-      "telegram_chat_id_masked" text DEFAULT '' NOT NULL,
-      "mssql_conn_enc" text DEFAULT '' NOT NULL,
-      "updated_at" timestamp with time zone DEFAULT now() NOT NULL
-    )`,
-    sql`CREATE TABLE IF NOT EXISTS "paper_positions" (
-      "id" serial PRIMARY KEY NOT NULL,
-      "user_id" integer NOT NULL REFERENCES "users"("id") ON DELETE CASCADE,
-      "symbol" text NOT NULL,
-      "sector" text DEFAULT 'NSE' NOT NULL,
-      "direction" text NOT NULL,
-      "qty" integer NOT NULL,
-      "leverage" double precision DEFAULT 5 NOT NULL,
-      "mode" text DEFAULT 'replay' NOT NULL,
-      "entry_price" double precision NOT NULL,
-      "current_price" double precision NOT NULL,
-      "stop_loss" double precision NOT NULL,
-      "initial_stop_loss" double precision NOT NULL,
-      "target_price" double precision NOT NULL,
-      "trailing_trigger" double precision NOT NULL,
-      "trailing_active" boolean DEFAULT false NOT NULL,
-      "breakeven_locked" boolean DEFAULT false NOT NULL,
-      "mfe" double precision DEFAULT 0 NOT NULL,
-      "mae" double precision DEFAULT 0 NOT NULL,
-      "strategy_tag" text DEFAULT 'Manual' NOT NULL,
-      "rationale" text DEFAULT '' NOT NULL,
-      "opened_at" timestamp with time zone DEFAULT now() NOT NULL
-    )`,
-    sql`CREATE TABLE IF NOT EXISTS "paper_trades" (
-      "id" serial PRIMARY KEY NOT NULL,
-      "user_id" integer NOT NULL REFERENCES "users"("id") ON DELETE CASCADE,
-      "symbol" text NOT NULL,
-      "sector" text DEFAULT 'NSE' NOT NULL,
-      "direction" text NOT NULL,
-      "qty" integer NOT NULL,
-      "leverage" double precision DEFAULT 5 NOT NULL,
-      "mode" text DEFAULT 'replay' NOT NULL,
-      "entry_price" double precision NOT NULL,
-      "exit_price" double precision NOT NULL,
-      "stop_loss" double precision NOT NULL,
-      "target_price" double precision NOT NULL,
-      "gross_pnl" double precision NOT NULL,
-      "total_charges" double precision NOT NULL,
-      "brokerage" double precision NOT NULL,
-      "stt" double precision NOT NULL,
-      "exchange_txn" double precision NOT NULL,
-      "sebi" double precision NOT NULL,
-      "stamp_duty" double precision NOT NULL,
-      "gst" double precision NOT NULL,
-      "slippage" double precision NOT NULL,
-      "net_pnl" double precision NOT NULL,
-      "mfe" double precision DEFAULT 0 NOT NULL,
-      "mae" double precision DEFAULT 0 NOT NULL,
-      "exit_reason" text NOT NULL,
-      "strategy_tag" text DEFAULT 'Manual' NOT NULL,
-      "rationale" text DEFAULT '' NOT NULL,
-      "opened_at" timestamp with time zone DEFAULT now() NOT NULL,
-      "closed_at" timestamp with time zone DEFAULT now() NOT NULL
-    )`,
-    sql`CREATE TABLE IF NOT EXISTS "trade_tags" (
-      "id" serial PRIMARY KEY NOT NULL,
-      "trade_id" integer NOT NULL REFERENCES "paper_trades"("id") ON DELETE CASCADE,
-      "tag" text NOT NULL,
-      "note" text DEFAULT '' NOT NULL,
-      "created_at" timestamp with time zone DEFAULT now() NOT NULL
-    )`,
-    sql`CREATE TABLE IF NOT EXISTS "price_alerts" (
-      "id" serial PRIMARY KEY NOT NULL,
-      "user_id" integer NOT NULL REFERENCES "users"("id") ON DELETE CASCADE,
-      "symbol" text NOT NULL,
-      "condition_type" text NOT NULL,
-      "threshold" double precision NOT NULL,
-      "note" text DEFAULT '' NOT NULL,
-      "active" boolean DEFAULT true NOT NULL,
-      "triggered" boolean DEFAULT false NOT NULL,
-      "triggered_at" timestamp with time zone,
-      "triggered_price" double precision,
-      "created_at" timestamp with time zone DEFAULT now() NOT NULL
-    )`,
-    sql`CREATE TABLE IF NOT EXISTS "watchlists" (
-      "id" serial PRIMARY KEY NOT NULL,
-      "user_id" integer NOT NULL REFERENCES "users"("id") ON DELETE CASCADE,
-      "name" text NOT NULL,
-      "description" text DEFAULT '' NOT NULL,
-      "symbols_json" jsonb DEFAULT '[]'::jsonb NOT NULL,
-      "created_at" timestamp with time zone DEFAULT now() NOT NULL,
-      "updated_at" timestamp with time zone DEFAULT now() NOT NULL
-    )`,
-    sql`CREATE TABLE IF NOT EXISTS "playbook_notes" (
-      "id" serial PRIMARY KEY NOT NULL,
-      "user_id" integer NOT NULL REFERENCES "users"("id") ON DELETE CASCADE,
-      "title" text NOT NULL,
-      "category" text DEFAULT 'Setup' NOT NULL,
-      "symbol" text DEFAULT '' NOT NULL,
-      "content" text NOT NULL,
-      "created_at" timestamp with time zone DEFAULT now() NOT NULL,
-      "updated_at" timestamp with time zone DEFAULT now() NOT NULL
-    )`,
-    sql`CREATE TABLE IF NOT EXISTS "daily_routines" (
-      "id" serial PRIMARY KEY NOT NULL,
-      "user_id" integer NOT NULL REFERENCES "users"("id") ON DELETE CASCADE,
-      "phase" text DEFAULT 'Pre-Market' NOT NULL,
-      "title" text NOT NULL,
-      "detail" text DEFAULT '' NOT NULL,
-      "completed" boolean DEFAULT false NOT NULL,
-      "sort_order" integer DEFAULT 0 NOT NULL,
-      "updated_at" timestamp with time zone DEFAULT now() NOT NULL
-    )`,
-    sql`CREATE TABLE IF NOT EXISTS "risk_configs" (
-      "id" serial PRIMARY KEY NOT NULL,
-      "user_id" integer NOT NULL UNIQUE REFERENCES "users"("id") ON DELETE CASCADE,
-      "capital_per_stock" double precision DEFAULT 10000 NOT NULL,
-      "net_target_per_trade" double precision DEFAULT 100 NOT NULL,
-      "daily_profit_goal" double precision DEFAULT 100 NOT NULL,
-      "daily_max_loss" double precision DEFAULT 250 NOT NULL,
-      "max_open_positions" integer DEFAULT 3 NOT NULL,
-      "paper_slippage_bps" double precision DEFAULT 5 NOT NULL,
-      "max_consecutive_losses" integer DEFAULT 2 NOT NULL,
-      "sector_cap" integer DEFAULT 2 NOT NULL,
-      "leverage" double precision DEFAULT 5 NOT NULL,
-      "risk_tier" text DEFAULT 'balanced' NOT NULL,
-      "adx_min_threshold" double precision DEFAULT 20 NOT NULL,
-      "daily_goal_lock_enabled" boolean DEFAULT true NOT NULL,
-      "trailing_stop_enabled" boolean DEFAULT true NOT NULL,
-      "regime_filter_enabled" boolean DEFAULT true NOT NULL,
-      "kill_switch_active" boolean DEFAULT false NOT NULL,
-      "kill_switch_reason" text DEFAULT '' NOT NULL,
-      "daily_goal_locked" boolean DEFAULT false NOT NULL,
-      "auto_trader_active" boolean DEFAULT false NOT NULL,
-      "auto_trader_mode" text DEFAULT 'replay' NOT NULL,
-      "auto_data_mode" text DEFAULT 'replay_paper' NOT NULL,
-      "only_sell_on_profit" boolean DEFAULT false NOT NULL,
-      "enforce_mis_cutoff" boolean DEFAULT true NOT NULL,
-      "live_feed_interval_ms" integer DEFAULT 1000 NOT NULL,
-      "auto_strategy_source" text DEFAULT 'builtin_confluence' NOT NULL,
-      "auto_builtin_strategies" jsonb DEFAULT '["vwap","orb","ema","rsi","rvol","mean_reversion"]'::jsonb NOT NULL,
-      "auto_custom_strategy_id" integer,
-      "active_plan_json" text DEFAULT '' NOT NULL,
-      "tracked_symbols" jsonb DEFAULT '["RELIANCE","HDFCBANK","ICICIBANK","INFY"]'::jsonb NOT NULL,
-      "strategy_weights" jsonb DEFAULT '{"vwap":1,"orb":1,"ema":1,"rsi":0.9,"rvol":0.85,"mean_reversion":0.5}'::jsonb NOT NULL,
-      "updated_at" timestamp with time zone DEFAULT now() NOT NULL
-    )`,
-    sql`CREATE TABLE IF NOT EXISTS "decision_logs" (
-      "id" serial PRIMARY KEY NOT NULL,
-      "user_id" integer REFERENCES "users"("id") ON DELETE CASCADE,
-      "event_type" text NOT NULL,
-      "symbol" text DEFAULT '' NOT NULL,
-      "price" double precision,
-      "reasoning" text NOT NULL,
-      "mode" text DEFAULT 'replay' NOT NULL,
-      "created_at" timestamp with time zone DEFAULT now() NOT NULL
-    )`,
-    sql`CREATE TABLE IF NOT EXISTS "strategy_runs" (
-      "id" serial PRIMARY KEY NOT NULL,
-      "user_id" integer REFERENCES "users"("id") ON DELETE CASCADE,
-      "run_type" text NOT NULL,
-      "symbol" text NOT NULL,
-      "params_json" jsonb DEFAULT '{}'::jsonb NOT NULL,
-      "summary_json" jsonb DEFAULT '{}'::jsonb NOT NULL,
-      "created_at" timestamp with time zone DEFAULT now() NOT NULL
-    )`,
-    sql`CREATE TABLE IF NOT EXISTS "custom_strategies" (
-      "id" serial PRIMARY KEY NOT NULL,
-      "user_id" integer NOT NULL REFERENCES "users"("id") ON DELETE CASCADE,
-      "name" text NOT NULL,
-      "description" text DEFAULT '' NOT NULL,
-      "symbol_default" text DEFAULT 'RELIANCE' NOT NULL,
-      "code" text NOT NULL,
-      "is_active" boolean DEFAULT true NOT NULL,
-      "last_result_json" jsonb,
-      "created_at" timestamp with time zone DEFAULT now() NOT NULL,
-      "updated_at" timestamp with time zone DEFAULT now() NOT NULL
-    )`,
-  ];
-  for (const stmt of statements) {
-    await db.execute(stmt);
-  }
+  // Connects to MSSQL (if configured and reachable) and creates all 16 dbo.* tables automatically
+  await ensureMssqlReady();
 }
 
 export async function initDatabase() {
-  // Ensure all 16 schema tables exist on fresh databases (e.g., brand-new Neon instance)
   await ensureSchemaTables();
 
-  // Ensure singleton integration_state row exists in PostgreSQL
+  // Ensure singleton integration_state row exists
   await db
     .insert(integrationState)
     .values({ id: 1, updatedAt: new Date() })
@@ -672,7 +451,7 @@ export async function logDecision(
       createdAt: new Date(),
     });
   } catch (err) {
-    console.error('Failed to write decision log to PostgreSQL:', err);
+    console.error('Failed to write decision log to MSSQL:', err);
   }
 }
 
@@ -686,6 +465,6 @@ export async function logTelegram(direction: 'IN' | 'OUT', commandOrType: string
       createdAt: new Date(),
     });
   } catch (err) {
-    console.error('Failed to write telegram log to PostgreSQL:', err);
+    console.error('Failed to write telegram log to MSSQL:', err);
   }
 }

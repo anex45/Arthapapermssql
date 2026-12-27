@@ -1,6 +1,5 @@
 import { Router } from 'express';
 import { type AuthRequest, requireJwt, requireOwner } from '../auth.ts';
-import { requireAuth as requireFirebaseAuth, type FirebaseAuthRequest } from '../../src/middleware/auth.ts';
 import { asyncRoute } from '../controllers/http.ts';
 import { authController } from '../controllers/auth.controller.ts';
 import { systemController } from '../controllers/system.controller.ts';
@@ -14,9 +13,6 @@ const PUBLIC_API_ROUTES = new Set([
   'GET:/api/auth/status',
   'POST:/api/auth/register',
   'POST:/api/auth/login',
-  'POST:/api/auth/firebase',
-  'GET:/api/cloud/summary',
-  'GET:/api/cloud/trades',
   'GET:/api/upstox/callback',
   'POST:/api/upstox/notifier',
 ]);
@@ -29,15 +25,6 @@ export function createApiRouter(): Router {
   router.get('/auth/status', asyncRoute((req, res) => authController.status(req, res)));
   router.post('/auth/register', (req, res) => void authController.register(req, res));
   router.post('/auth/login', (req, res) => void authController.login(req, res));
-  router.post('/auth/firebase', requireFirebaseAuth, (req, res) =>
-    void authController.firebaseLogin(req as FirebaseAuthRequest, res)
-  );
-  router.get('/cloud/summary', requireFirebaseAuth, (req, res) =>
-    void authController.cloudSummary(req as FirebaseAuthRequest, res)
-  );
-  router.get('/cloud/trades', requireFirebaseAuth, (req, res) =>
-    void authController.cloudTrades(req as FirebaseAuthRequest, res)
-  );
   router.get('/upstox/callback', (req, res) => integrationsController.upstoxCallback(req, res));
   router.post('/upstox/notifier', asyncRoute((req, res) => integrationsController.upstoxNotifierWebhook(req, res)));
 

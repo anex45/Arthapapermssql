@@ -1,6 +1,5 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { ApiService } from './api.service';
-import { logOutFirebase, signInWithGoogle } from '../../lib/firebase';
 import type { AuthStatus, AuthUser, UserIntegrationsMasked } from '../models/trading.models';
 
 @Injectable({
@@ -99,22 +98,6 @@ export class AuthService {
     return res.user;
   }
 
-  async loginWithGoogle(): Promise<AuthUser> {
-    const cred = await signInWithGoogle();
-    const idToken = await cred.user.getIdToken();
-    const res = await this.api.request<{ token: string; user: AuthUser; integrations: UserIntegrationsMasked }>(
-      '/api/auth/firebase',
-      {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${idToken}` },
-      }
-    );
-    this.api.setAuthToken(res.token);
-    this.authUser.set(res.user);
-    await this.refreshAuthStatus();
-    return res.user;
-  }
-
   async unlockReplay(): Promise<AuthUser> {
     const res = await this.api.request<{ user: AuthUser }>('/api/auth/unlock-replay', { method: 'POST' });
     this.authUser.set(res.user);
@@ -126,11 +109,6 @@ export class AuthService {
       await this.api.request('/api/auth/logout', { method: 'POST' });
     } catch {
       // clear local token even if already expired
-    }
-    try {
-      await logOutFirebase();
-    } catch {
-      // ignore if signed in via password
     }
     this.api.setAuthToken('');
     this.authUser.set(null);

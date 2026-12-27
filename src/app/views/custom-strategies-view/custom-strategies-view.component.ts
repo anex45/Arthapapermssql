@@ -274,7 +274,7 @@ export class CustomStrategiesViewComponent implements OnInit {
           }
         );
         await this.loadCustomStrategies(res.strategy.id);
-        this.toast.emit({ msg: `Updated "${res.strategy.name}" in PostgreSQL.` });
+        this.toast.emit({ msg: `Updated "${res.strategy.name}" in MSSQL.` });
         return res.strategy.id;
       } else {
         const res = await this.api.request<{ strategy: CustomStrategyRecord }>('/api/strategy/custom', {

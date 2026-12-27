@@ -20,15 +20,15 @@ const WORKFLOW_STEPS: WorkflowStep[] = [
     tabLabel: '01. Connect & Sign In',
     title: 'Authenticate and Choose Replay or Live Quotes',
     summary:
-      'Sign in via Google Firebase Auth or username/password. The Owner account links environment secrets automatically, while standard accounts save their own encrypted Upstox and Telegram credentials or start instantly in Replay Practice Mode.',
+      'Sign in with your database username and password (secured by scrypt hashing and server-verified JWT tokens). The first account becomes Owner and links environment secrets automatically, while standard accounts save their own encrypted Upstox and Telegram credentials or start instantly in Replay Practice Mode.',
     userActions: [
-      'Sign in with Google or create an isolated workspace account.',
+      'Register or sign in with your database username and password.',
       'In Integrations, enter read-only Upstox API credentials & Telegram bot settings—or unlock Replay Practice Mode.',
       'Confirm that Paper Trading: ON is locked across every screen (zero broker order routes exist).',
     ],
     platformOutput: [
-      'Credentials encrypted with AES-256-GCM inside PostgreSQL.',
-      'Session JWT kept strictly in memory and revoked on sign-out.',
+      'Credentials encrypted with AES-256-GCM inside Microsoft SQL Server (MSSQL).',
+      'Session JWT kept strictly in memory and revoked in the database on sign-out.',
       'Instant switching between live read-only NSE quotes and historical session replays.',
     ],
     destinationLabel: 'Go to Integrations',
@@ -96,7 +96,7 @@ const WORKFLOW_STEPS: WorkflowStep[] = [
     tabLabel: '05. Audit P&L & Export',
     title: 'Rank Strategy × Stock Profit, Journal & Download Code',
     summary:
-      'Review every closed trade in PostgreSQL, sort every strategy-and-stock combination from most profitable to largest loss, inspect exact configured settings, or download CSVs and the complete local-runnable project ZIP.',
+      'Review every closed trade in Microsoft SQL Server (MSSQL), sort every strategy-and-stock combination from most profitable to largest loss, inspect exact configured settings, or download CSVs and the complete local-runnable project ZIP.',
     userActions: [
       'Open Strategy × Stock P&L to sort pairings by Net P&L, Win Rate, Trade Count, or Total Fees.',
       'Expand any row to review trade-level charges, entry/exit prices, and configuration parameters.',
@@ -105,7 +105,7 @@ const WORKFLOW_STEPS: WorkflowStep[] = [
     platformOutput: [
       'Attribution separates high-edge setups from fee-dragged or choppy-regime losses.',
       'Pre-market playbook notes and daily discipline scores accumulate over sessions.',
-      'Self-contained ZIP bundle runs locally with PostgreSQL in one terminal.',
+      'Self-contained ZIP bundle runs locally with MSSQL in one terminal.',
     ],
     destinationLabel: 'View Strategy × Stock P&L',
     destinationTab: 'strategy_pnl',

@@ -524,32 +524,3 @@ export async function listUsersForOwner() {
   const rows = await db.select().from(users).orderBy(asc(users.id));
   return Promise.all(rows.map((r) => toPublicUser(r)));
 }
-
-export async function buildSessionForCloudUser(cloudUser: UserRow) {
-  await ensureUserIntegrationRow(cloudUser.id);
-  await ensureUserWorkspaceDefaults(cloudUser.id);
-
-  // Backfill normalized username if blank
-  if (!cloudUser.username) {
-    const derived = deriveUsername(cloudUser);
-    const [updated] = await db
-      .update(users)
-      .set({ username: derived, updatedAt: new Date() })
-      .where(eq(users.id, cloudUser.id))
-      .returning();
-    cloudUser = updated || cloudUser;
-  }
-
-  if (cloudUser.role === 'owner') {
-    clearOwnerIdCache();
-    await syncOwnerRuntimeFromDbOrEnv();
-  }
-
-  const user = await toPublicUser(cloudUser);
-  const token = signJwt({ sub: user.id, username: user.username, role: user.role });
-  return {
-    token,
-    user,
-    integrations: await getUserIntegrationsMasked(user.id, user.role, user.replay_unlocked),
-  };
-}

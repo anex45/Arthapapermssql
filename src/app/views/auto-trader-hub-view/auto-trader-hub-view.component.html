@@ -20,7 +20,7 @@
               Dedicated Paper Auto-Trader
             </h1>
             <p class="text-xs text-muted">
-              Strictly simulated execution in PostgreSQL (PAPER_TRADING_ONLY=true) · Pulls real Upstox prices when connected or runs on replay bars.
+              Strictly simulated execution in MSSQL (PAPER_TRADING_ONLY=true) · Pulls real Upstox prices when connected or runs on replay bars.
             </p>
           </div>
           <div class="flex flex-wrap items-center gap-2 text-xs font-mono">
@@ -637,7 +637,7 @@
     [open]="pendingMode !== null"
     [title]="pendingMode === 'live_upstox_paper' ? 'Switch to Live Upstox Quotes (Paper Mode)?' : 'Switch to Replay Test (Paper Mode)?'"
     [description]="pendingMode === 'live_upstox_paper'
-      ? 'This pulls read-only live NSE quotes from Upstox and records simulated fills in PostgreSQL. PAPER_TRADING_ONLY stays ON (locked) — zero real broker orders will ever be placed.'
+      ? 'This pulls read-only live NSE quotes from Upstox and records simulated fills in MSSQL. PAPER_TRADING_ONLY stays ON (locked) — zero real broker orders will ever be placed.'
       : 'This switches the feed to historical replay candles and records simulated fills in your Replay summary. PAPER_TRADING_ONLY stays ON (locked).'"
     [confirmLabel]="pendingMode === 'live_upstox_paper' ? 'Switch to Live Quotes (Paper)' : 'Switch to Replay Test'"
     (confirmed)="confirmModeSwitch()"

@@ -11,7 +11,9 @@ export const asyncRoute =
       const code = typeof cause?.code === 'string' ? cause.code : undefined;
       const causeMsg =
         typeof cause?.message === 'string'
-          ? cause.message.replace(/postgres(ql)?:\/\/\S+/gi, '[REDACTED_URL]')
+          ? cause.message
+              .replace(/(mssql|postgres(ql)?):\/\/\S+/gi, '[REDACTED_URL]')
+              .replace(/(password|pwd)=[^;\s]+/gi, '$1=[REDACTED]')
           : undefined;
       res.status(400).json({ error: msg, ...(code ? { code } : {}), ...(causeMsg ? { detail: causeMsg } : {}) });
     });

@@ -1,6 +1,5 @@
 import type { Request, Response } from 'express';
 import type { AuthRequest } from '../auth.ts';
-import type { FirebaseAuthRequest } from '../../src/middleware/auth.ts';
 import { authBll } from '../bll/auth.bll.ts';
 import { IntegrationKind } from '../../shared/enums.ts';
 
@@ -40,38 +39,6 @@ export class AuthController {
       res.json(result);
     } catch (err) {
       res.status(401).json({ error: err instanceof Error ? err.message : 'Sign-in failed.' });
-    }
-  }
-
-  async firebaseLogin(req: FirebaseAuthRequest, res: Response) {
-    try {
-      const uid = req.user!.uid;
-      const email = req.user!.email ?? '';
-      const displayName = req.user!.name ?? '';
-      res.json(await authBll.syncFirebaseSignIn(uid, email, displayName));
-    } catch (error: unknown) {
-      console.error('Firebase Google sign-in sync failed:', error);
-      res.status(500).json({ error: error instanceof Error ? error.message : 'Authentication failed.' });
-    }
-  }
-
-  async cloudSummary(req: FirebaseAuthRequest, res: Response) {
-    try {
-      const summary = await authBll.getCloudSummary(req.user!.uid, req.user!.email ?? '', req.user!.name ?? '');
-      res.json(summary);
-    } catch (error: unknown) {
-      console.error('Failed to fetch cloud account summary:', error);
-      res.status(500).json({ error: error instanceof Error ? error.message : 'Failed to fetch account summary' });
-    }
-  }
-
-  async cloudTrades(req: FirebaseAuthRequest, res: Response) {
-    try {
-      const trades = await authBll.getCloudTrades(req.user!.uid, req.user!.email ?? '', req.user!.name ?? '');
-      res.json({ trades });
-    } catch (error: unknown) {
-      console.error('Failed to fetch cloud trades:', error);
-      res.status(500).json({ error: error instanceof Error ? error.message : 'Failed to fetch trades' });
     }
   }
 

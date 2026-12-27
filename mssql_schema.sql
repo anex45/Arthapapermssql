@@ -13,7 +13,7 @@ GO
 USE UpstoxPaperTradingDB;
 GO
 
--- 1. Users Table (Supports local accounts + Google Firebase Auth UIDs)
+-- 1. Users Table (Native database accounts with PBKDF2 hash & salt)
 IF OBJECT_ID('dbo.users', 'U') IS NULL
 BEGIN
     CREATE TABLE dbo.users (

@@ -13,7 +13,7 @@ import {
 
 export const users = pgTable('users', {
   id: serial('id').primaryKey(),
-  uid: text('uid').notNull().unique(), // Firebase Auth UID (or local:<username> for password accounts)
+  uid: text('uid').notNull().unique(), // Unique account identifier (local:<username>)
   username: text('username'),
   email: text('email').notNull().default(''),
   displayName: text('display_name').notNull().default(''),

@@ -1,6 +1,6 @@
 @if (!data) {
   <div class="rounded-xl border border-line bg-surface p-10 text-center text-sm text-muted">
-    Loading PostgreSQL trade journal…
+    Loading MSSQL trade journal…
   </div>
 } @else {
   <div class="space-y-6">
@@ -189,7 +189,7 @@
 
       @if (data.trades.length === 0) {
         <div class="px-5 py-10 text-center text-sm text-muted">
-          No closed trades yet. Run a Goal Plan or step the Replay Terminal to record fee-accurate trades in PostgreSQL.
+          No closed trades yet. Run a Goal Plan or step the Replay Terminal to record fee-accurate trades in MSSQL.
         </div>
       } @else {
         <div class="overflow-x-auto">

@@ -412,7 +412,7 @@
           Download Source Bundle (.zip) &amp; Run Guides
         </h2>
         <p class="mt-0.5 text-xs text-muted">
-          Download a clean ZIP of the full ArthaPaper source tree (excludes <code class="font-mono text-ink">.env</code> secrets, <code class="font-mono text-ink">node_modules</code>, and build artifacts) to extract and run locally in <strong>1 terminal</strong> with local PostgreSQL (<code class="font-mono text-ink">npm run dev</code>), or <strong>2 terminals</strong> if tunneling Cloud SQL via Auth Proxy.
+          Download a clean ZIP of the full arthapaper-msssql source tree (excludes <code class="font-mono text-ink">.env</code> secrets, <code class="font-mono text-ink">node_modules</code>, and build artifacts) to extract and run locally in <strong>1 terminal</strong> with Microsoft SQL Server (<code class="font-mono text-ink">npm run develop</code>).
         </p>
         <div class="mt-4 flex flex-wrap gap-3">
           <button
@@ -444,14 +444,14 @@
     </div>
   </section>
 
-  <!-- PostgreSQL Ledger & MSSQL Exporter -->
+  <!-- Microsoft SQL Server (MSSQL) Ledger & Schema -->
   <section class="rounded-xl border border-line bg-surface p-6">
     <div class="flex items-start gap-3">
       <lucide-icon [img]="DatabaseIcon" class="mt-0.5 h-5 w-5 text-accent shrink-0" />
       <div class="flex-1">
-        <h2 class="font-display text-lg font-bold text-ink">PostgreSQL Ledger &amp; MSSQL Sync Exporter</h2>
+        <h2 class="font-display text-lg font-bold text-ink">Microsoft SQL Server (MSSQL) Ledger &amp; Schema</h2>
         <p class="mt-0.5 text-xs text-muted">
-          Active database: <code class="font-mono text-ink">{{ dbPath }}</code>. All accounts, encrypted credentials, trades, alerts, watchlists, playbook notes, and routines are stored in PostgreSQL. Download the optional T-SQL DDL schema and Python <code class="font-mono">pyodbc</code> script if you want a local SQL Server backup.
+          Active database: <code class="font-mono text-ink">{{ dbPath }}</code>. All accounts, encrypted credentials, trades, alerts, watchlists, playbook notes, and routines are stored in Microsoft SQL Server using parameterized T-SQL queries via <code class="font-mono text-ink">MSSQL_CONNECTION_STRING</code>. Download the T-SQL DDL schema if you want to run migrations manually in SSMS or <code class="font-mono">sqlcmd</code>.
         </p>
         <div class="mt-4 flex flex-wrap gap-3">
           <button
@@ -474,7 +474,7 @@
         <div class="mt-4 flex items-start gap-2 rounded-lg bg-subtle/50 p-3 text-xs text-muted">
           <lucide-icon [img]="CheckCircle2Icon" class="mt-0.5 h-4 w-4 shrink-0 text-gain" />
           <span>
-            PostgreSQL (Cloud SQL) is your single persistent database across deployments and restarts. Every user-owned table is isolated by <code class="font-mono text-ink">user_id</code>.
+            Microsoft SQL Server (MSSQL) is your single persistent database across restarts. When <code class="font-mono text-ink">MSSQL_CONNECTION_STRING</code> is unset or unreachable, the app automatically switches to an in-memory fallback. Every user-owned table is isolated by <code class="font-mono text-ink">user_id</code>.
           </span>
         </div>
       </div>

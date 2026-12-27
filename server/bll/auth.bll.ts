@@ -1,5 +1,4 @@
 import {
-  buildSessionForCloudUser,
   checkAuthRateLimit,
   clearUserIntegration,
   getAuthStatus,
@@ -12,7 +11,6 @@ import {
   unlockReplayForUser,
   type PublicAuthUser,
 } from '../auth.ts';
-import { authDal } from '../dal/auth.dal.ts';
 import { IntegrationKind } from '../../shared/enums.ts';
 
 export class AuthBll {
@@ -30,22 +28,6 @@ export class AuthBll {
 
   async login(input: { username: string; password: string }) {
     return loginUser(input);
-  }
-
-  async syncFirebaseSignIn(uid: string, email: string, displayName: string) {
-    const cloudUser = await authDal.upsertCloudUser(uid, email, displayName);
-    const result = await buildSessionForCloudUser(cloudUser);
-    return { ...result, cloud_user_id: cloudUser.id };
-  }
-
-  async getCloudSummary(uid: string, email: string, displayName: string) {
-    await authDal.upsertCloudUser(uid, email, displayName);
-    return authDal.getCloudAccountSummary(uid);
-  }
-
-  async getCloudTrades(uid: string, email: string, displayName: string) {
-    await authDal.upsertCloudUser(uid, email, displayName);
-    return authDal.listRecentCloudTrades(uid, 50);
   }
 
   async getCurrentProfile(u: PublicAuthUser) {

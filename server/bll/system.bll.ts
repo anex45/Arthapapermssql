@@ -1,6 +1,7 @@
 import { getUserIntegrationsMasked, type PublicAuthUser } from '../auth.ts';
 import { tradingDal } from '../dal/trading.dal.ts';
-import { DB_DISPLAY_PATH } from '../db.ts';
+import { getDbDisplayPath } from '../db.ts';
+import { isMssqlConnected } from '../../src/db/index.ts';
 import { NSE_UNIVERSE, REPLAY_SCENARIOS } from '../instruments.ts';
 import {
   PAPER_TRADING_ONLY,
@@ -15,7 +16,11 @@ import { TradeDirection, TradeMode, UserRole } from '../../shared/enums.ts';
 
 export class SystemBll {
   getHealth() {
-    return { ok: true, paper_trading_only: PAPER_TRADING_ONLY };
+    return {
+      ok: true,
+      paper_trading_only: PAPER_TRADING_ONLY,
+      db_engine: isMssqlConnected() ? 'mssql' : 'in_memory_fallback',
+    };
   }
 
   async getSystemDefaults(u: PublicAuthUser) {
@@ -25,22 +30,23 @@ export class SystemBll {
       isOwner ? getUpstoxStatus() : Promise.resolve(null),
       isOwner ? getTelegramStatus() : Promise.resolve(null),
     ]);
+    const dbPath = getDbDisplayPath();
     return {
       paper_trading_only: PAPER_TRADING_ONLY,
-      db_path: DB_DISPLAY_PATH,
+      db_path: dbPath,
       defaults: [
         { key: 'CAPITAL_PER_STOCK', value: String(Number(process.env.CAPITAL_PER_STOCK) || 10000), source: process.env.CAPITAL_PER_STOCK ? 'env' : 'default', note: 'Capital allocation ceiling per trade plan' },
         { key: 'NET_TARGET_PER_TRADE', value: String(Number(process.env.NET_TARGET_PER_TRADE) || 100), source: process.env.NET_TARGET_PER_TRADE ? 'env' : 'default', note: 'Default daily net profit target after NSE charges' },
         { key: 'MAX_OPEN_POSITIONS', value: String(Math.max(1, Math.min(3, Number(process.env.MAX_OPEN_POSITIONS) || 3))), source: process.env.MAX_OPEN_POSITIONS ? 'env' : 'default', note: 'Concurrent simulated intraday positions cap' },
         { key: 'PAPER_SLIPPAGE_BPS', value: String(Number(process.env.PAPER_SLIPPAGE_BPS) || 5), source: process.env.PAPER_SLIPPAGE_BPS ? 'env' : 'default', note: 'Conservative execution slippage per side (bps)' },
-        { key: 'DATABASE_ENGINE', value: DB_DISPLAY_PATH, source: 'env', note: 'Managed Cloud SQL PostgreSQL (Drizzle ORM)' },
+        { key: 'DATABASE_ENGINE', value: dbPath, source: isMssqlConnected() ? 'mssql' : 'fallback', note: isMssqlConnected() ? 'Connected to Microsoft SQL Server (parameterized T-SQL)' : 'In-memory preview mode (connect MSSQL locally via MSSQL_CONNECTION_STRING)' },
         { key: 'PAPER_TRADING_ONLY', value: 'true', source: 'locked', note: 'Hard-locked safety guardrail — live broker orders disabled' },
       ],
       secrets: [
         { key: 'UPSTOX_ACCESS_TOKEN', configured: isOwner ? Boolean(process.env.UPSTOX_ACCESS_TOKEN || upstox?.has_token) : integ.has_upstox_token, required: false, note: 'Use Upstox v3 Auto-Generate or save your own encrypted token in Integrations' },
         { key: 'TELEGRAM_BOT_TOKEN', configured: isOwner ? Boolean(process.env.TELEGRAM_BOT_TOKEN || tg?.has_bot_token) : integ.has_telegram, required: false, note: 'Enables outbound alerts & two-way bot commands' },
         { key: 'TELEGRAM_CHAT_ID', configured: isOwner ? Boolean(process.env.TELEGRAM_CHAT_ID || tg?.configured) : integ.has_telegram, required: false, note: 'Owner Telegram chat ID authorized for commands' },
-        { key: 'MSSQL_CONNECTION_STRING', configured: isOwner ? Boolean(process.env.MSSQL_CONNECTION_STRING || integ.has_mssql) : integ.has_mssql, required: false, note: 'Used only by the downloaded Python MSSQL exporter script' },
+        { key: 'MSSQL_CONNECTION_STRING', configured: isOwner ? Boolean(process.env.MSSQL_CONNECTION_STRING || integ.has_mssql) : integ.has_mssql, required: true, note: 'Primary Microsoft SQL Server connection string (uses in-memory fallback if unreachable)' },
       ],
     };
   }
@@ -101,7 +107,7 @@ export class SystemBll {
 
     return {
       paper_trading_only: PAPER_TRADING_ONLY,
-      db_path: DB_DISPLAY_PATH,
+      db_path: getDbDisplayPath(),
       config: cfg,
       stats,
       mode_stats: {

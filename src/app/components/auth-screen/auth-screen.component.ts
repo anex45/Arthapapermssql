@@ -159,17 +159,5 @@ export class AuthScreenComponent implements OnChanges {
       this.loading = false;
     }
   }
-
-  async signInWithGoogleAccount(): Promise<void> {
-    this.error = '';
-    this.loading = true;
-    try {
-      const user = await this.authService.loginWithGoogle();
-      this.authenticated.emit(user);
-    } catch (err) {
-      this.error = err instanceof Error ? err.message : 'Google sign-in failed.';
-    } finally {
-      this.loading = false;
-    }
-  }
 }
+

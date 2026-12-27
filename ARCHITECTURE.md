@@ -10,8 +10,8 @@ ArthaPaper (`PAPER_TRADING_ONLY=true`) is an NSE equity intraday paper-trading w
 |---|---|---|
 | **Frontend SPA** | Angular 21 (`ng g c` 4-file components, standalone Signals, Tailwind CSS v4, Lucide Angular, custom SVG/CSS charts) | Responsive Light/Dark trading desk, Command Palette (`Ctrl+K`), SSE real-time updates, Strategy Lab & P&L attribution |
 | **Backend API** | Node.js, Express 4 (`server.ts`), TSX / ESBuild | Single-process HTTP + SSE server, JWT auth gate, per-user rate limiting, Vite (`@analogjs/vite-plugin-angular`) host |
-| **Database & ORM** | Cloud SQL PostgreSQL + Drizzle ORM (`pg`, `drizzle-orm`, `drizzle-kit`) | Persistent ledger across 16 relational tables isolated by `user_id` |
-| **Authentication** | Firebase Auth (Google Sign-In + Firebase Admin SDK) + scrypt/HMAC-SHA256 App JWTs | Dual login with JWT revocation table (`revoked_jtis`) checked on every protected `/api/*` request |
+| **Database & Schema** | Microsoft SQL Server (MSSQL) via `mssql` (`MSSQL_CONNECTION_STRING`) + schema metadata from `drizzle-orm` | Persistent ledger across 16 `dbo.*` relational tables isolated by `user_id` with automatic parameterized T-SQL and offline in-memory fallback |
+| **Authentication** | Database `users` table + `scrypt` hashing + HMAC-SHA256 App JWTs | Local DB-only auth with JWT revocation table (`revoked_jtis`) checked on every protected `/api/*` request |
 | **Credential Vault** | Node `crypto` AES-256-GCM | Per-user encrypted storage of Upstox, Telegram, and optional MSSQL strings |
 | **Quantitative Engine** | Python 3.11 (100% standard library in `/python/*.py`) | Indicators, NSE MIS charge math, bar-by-bar backtester, Monte Carlo optimizer, Strategy Arena, and sandboxed custom strategy runner |
 
@@ -34,7 +34,7 @@ ArthaPaper (`PAPER_TRADING_ONLY=true`) is an NSE equity intraday paper-trading w
      │                                       │   DAL Repositories (server/dal/*.dal.ts)
      │                                       │        │
      │                                       │        ▼
-     │                                       └──► Drizzle ORM ──► PostgreSQL (16 tables)
+     │                                       └──► Parameterized T-SQL ──► MSSQL (16 dbo.* tables)
      └──◄ SSE Stream (/api/stream) ◄─────────────────┘
 ```
 
@@ -52,9 +52,9 @@ ArthaPaper (`PAPER_TRADING_ONLY=true`) is an NSE equity intraday paper-trading w
 ├── angular.json                 # Angular 21 CLI workspace & ng g c 4-file schematics config
 ├── tsconfig.app.json            # Strict Angular template & TypeScript 5.9 config
 ├── package.json                 # Scripts (dev, build, start, lint) & dependencies (Drizzle ORM, Angular 21)
-├── firebase-applet-config.json  # Public Firebase web SDK config
-├── .env.example                 # Environment variable template
-├── HOW_TO_RUN.md                # Local 1-terminal & Cloud SQL Proxy run guide
+├── mssql_schema.sql             # Idempotent 16-table MSSQL DDL script
+├── .env.example                 # Environment variable template (single MSSQL_CONNECTION_STRING)
+├── HOW_TO_RUN.md                # Local 1-terminal run guide for MSSQL + DB JWT auth
 ├── ARCHITECTURE.md              # This architecture reference
 ├── server/
 │   ├── routes/
@@ -74,8 +74,7 @@ ArthaPaper (`PAPER_TRADING_ONLY=true`) is an NSE equity intraday paper-trading w
 │   │   ├── strategy.bll.ts
 │   │   ├── workspace.bll.ts
 │   │   └── integrations.bll.ts
-│   ├── dal/                     # Data Access Layer (Drizzle ORM PostgreSQL queries & row serializers)
-│   │   ├── auth.dal.ts
+│   ├── dal/                     # Data Access Layer (MSSQL parameterized queries & row serializers)
 │   │   ├── trading.dal.ts
 │   │   └── workspace.dal.ts
 │   ├── auth.ts                  # JWT sign/verify, scrypt hashing, AES-256-GCM vault, role checks
@@ -100,9 +99,7 @@ ArthaPaper (`PAPER_TRADING_ONLY=true`) is an NSE equity intraday paper-trading w
 │   └── mssql_sync_exporter.py   # Optional legacy MSSQL sync script
 └── src/
     ├── main.ts                  # Angular standalone bootstrapApplication entrypoint
-    ├── db/                      # Drizzle ORM schema (pgTable), pg Pool & Firebase user upsert helpers
-    ├── lib/                     # Firebase Web & Admin SDK setup
-    ├── middleware/              # Firebase Bearer token verification middleware
+    ├── db/                      # Table schema metadata, parameterized MSSQL engine & in-memory fallback
     └── app/
         ├── app.component.*      # Root 4-file shell (.ts/.html/.css/.spec.ts)
         ├── app.config.ts        # Zone change detection & providers
@@ -119,8 +116,8 @@ ArthaPaper (`PAPER_TRADING_ONLY=true`) is an NSE equity intraday paper-trading w
 
 1. **Every Backend `/api/*` Route Checked:**
    - All `/api/*` endpoints pass through `app.use('/api', ...)` in `server.ts`.
-   - Only explicit onboarding/webhook endpoints sit in `PUBLIC_API_ROUTES` (`/api/health`, `/api/auth/status`, `/api/auth/login`, `/api/auth/register`, `/api/auth/firebase`, `/api/cloud/*` with Firebase Admin middleware, `/api/upstox/callback`, `/api/upstox/notifier`).
-   - All other endpoints require a valid signed **App JWT Bearer token** verified against `revoked_jtis` in PostgreSQL.
+   - Only explicit onboarding/webhook endpoints sit in `PUBLIC_API_ROUTES` (`/api/health`, `/api/auth/status`, `/api/auth/login`, `/api/auth/register`, `/api/upstox/callback`, `/api/upstox/notifier`).
+   - All other endpoints require a valid signed **App JWT Bearer token** verified against `revoked_jtis` in the database.
 2. **Per-User Row Isolation:**
    - Every trading, journal, alert, watchlist, playbook, routine, risk config, and custom strategy table carries `user_id` referencing `users.id` (`ON DELETE CASCADE`).
    - Queries always filter with `eq(table.userId, req.authUser.id)`.
@@ -134,13 +131,13 @@ ArthaPaper (`PAPER_TRADING_ONLY=true`) is an NSE equity intraday paper-trading w
    - `PAPER_TRADING_ONLY = true` is hardcoded; `upstoxService.ts` strictly performs read-only profile verification, OAuth/token exchange, and market quote fetches.
 6. **Sandboxed Custom Python Runner (`python/custom_runner.py`):**
    - Core `/python/*.py` repo files remain **read-only** over HTTP via an explicit filename allowlist (`ALLOWED_VIEW_SCRIPTS`).
-   - User strategies are stored per-user in PostgreSQL (`custom_strategies`) and executed inside `custom_runner.py`:
+   - User strategies are stored per-user in MSSQL (`dbo.custom_strategies`) and executed inside `custom_runner.py`:
      - **AST Static Validator** rejects disallowed imports (only `math`, `statistics`, `collections`, `datetime`, `itertools`, `functools`, `typing`, `common` allowed), rejects dangerous builtins (`open`, `exec`, `eval`, `compile`, `__import__`, `getattr`, `setattr`, `delattr`, `globals`, `locals`), and blocks private/dunder attribute access (`__...`).
      - **Subprocess Env Scrubbing** (`server/pythonRunner.ts`) strips database passwords, encryption keys, Upstox, and Telegram env vars before spawning `python3` with strict timeout and buffer limits.
 
 ---
 
-## 5. PostgreSQL Schema (16 Tables)
+## 5. MSSQL Schema (16 `dbo.*` Tables)
 
 - **Auth & Vault:** `users`, `revoked_jtis`, `user_integrations`, `integration_state`, `telegram_logs`
 - **Paper Desk & Ledger:** `paper_positions`, `paper_trades`, `trade_tags`, `risk_configs`, `decision_logs`
