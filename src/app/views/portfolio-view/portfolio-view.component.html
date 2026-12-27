@@ -1,0 +1,147 @@
+@if (!data) {
+  <div class="rounded-lg border border-line bg-surface p-10 text-center text-sm text-muted">
+    Running Python correlation matrix &amp; Value-at-Risk analytics…
+  </div>
+} @else {
+  @let pv = data.analytics.portfolio_var;
+  <div class="space-y-5">
+    <!-- Exposure & VaR Strip -->
+    <section class="grid grid-cols-2 divide-y divide-line rounded-lg border border-line bg-surface lg:grid-cols-4 lg:divide-x lg:divide-y-0">
+      <div class="p-4">
+        <div class="text-[11px] text-muted">Gross Open Notional</div>
+        <div class="mt-1 font-mono text-xl font-bold tabular-nums text-ink">{{ pv.total_notional | inr:0 }}</div>
+        <div class="mt-0.5 text-[11px] font-mono text-muted">1x value deployed</div>
+      </div>
+      <div class="p-4">
+        <div class="text-[11px] text-muted">MIS Margin Used</div>
+        <div class="mt-1 font-mono text-xl font-bold tabular-nums text-ink">{{ pv.total_margin | inr:0 }}</div>
+        <div class="mt-0.5 text-[11px] font-mono text-muted">
+          {{ overview.stats.open_positions_count }} / {{ overview.config.max_open_positions }} slots
+        </div>
+      </div>
+      <div class="p-4">
+        <div class="text-[11px] text-muted">1h Value-at-Risk (95%)</div>
+        <div class="mt-1 font-mono text-xl font-bold tabular-nums text-warn">{{ pv.var_95_1h | inr }}</div>
+        <div class="mt-0.5 text-[11px] text-muted">Parametric intraday est.</div>
+      </div>
+      <div class="p-4">
+        <div class="text-[11px] text-muted">1h Tail Risk (VaR 99%)</div>
+        <div class="mt-1 font-mono text-xl font-bold tabular-nums text-loss">{{ pv.var_99_1h | inr }}</div>
+        <div class="mt-0.5 text-[11px] text-muted">Severe move stress</div>
+      </div>
+    </section>
+
+    <!-- Correlation Heatmap Matrix -->
+    <section class="rounded-lg border border-line bg-surface p-5">
+      <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-line">
+        <div>
+          <h2 class="font-display text-base font-semibold text-ink">NSE Return Correlation Matrix</h2>
+          <p class="text-xs text-muted">
+            Avoid stacking two stocks with correlation ≥ 0.65 (hidden double-risk exposure)
+          </p>
+        </div>
+        <span class="font-mono text-[11px] text-muted">
+          {{ data.analytics.high_correlation_pairs.length }} high-corr pair(s)
+        </span>
+      </div>
+
+      <div class="mt-4 overflow-x-auto">
+        <table class="w-full text-center font-mono text-[11px] tabular-nums">
+          <thead>
+            <tr>
+              <th class="p-2 text-left text-muted font-medium">Stock</th>
+              @for (s of data.analytics.symbols; track s) {
+                <th class="p-1.5 text-muted font-medium whitespace-nowrap">{{ s.slice(0, 6) }}</th>
+              }
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-line">
+            @for (row of data.analytics.correlation_matrix; track row.symbol) {
+              <tr>
+                <td class="p-2 text-left font-semibold text-ink whitespace-nowrap">{{ row.symbol }}</td>
+                @for (s2 of data.analytics.symbols; track s2) {
+                  @let val = row.values[s2] ?? 0;
+                  <td
+                    class="p-1.5"
+                    [ngClass]="row.symbol === s2 ? 'bg-subtle text-ink font-semibold' : corrBg(val)"
+                  >
+                    {{ val.toFixed(2) }}
+                  </td>
+                }
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Volatility Ranking + Strategy Attribution -->
+    <div class="grid grid-cols-1 gap-5 lg:grid-cols-12">
+      <section class="rounded-lg border border-line bg-surface p-5 lg:col-span-6">
+        <h3 class="font-display text-sm font-semibold text-ink">Session Volatility Ranking (ATR/Return Proxy)</h3>
+        <p class="text-[11px] text-muted">
+          Higher volatility reaches profit targets with smaller capital, but widens stop-loss swings
+        </p>
+        <div class="mt-4 space-y-2.5">
+          @for (v of data.analytics.volatility_ranking; track v.symbol) {
+            <div class="grid grid-cols-12 items-center gap-2 text-xs">
+              <span class="col-span-4 font-mono font-medium text-ink truncate">{{ v.symbol }}</span>
+              <div class="col-span-6 h-3 rounded bg-subtle overflow-hidden">
+                <div
+                  class="h-full rounded-r transition-all"
+                  [ngClass]="v.session_vol_pct >= 2.2 ? 'bg-warn' : 'bg-accent'"
+                  [style.width.%]="volBarWidth(v.session_vol_pct)"
+                ></div>
+              </div>
+              <span class="col-span-2 text-right font-mono tabular-nums text-muted">
+                {{ v.session_vol_pct.toFixed(2) }}%
+              </span>
+            </div>
+          }
+        </div>
+      </section>
+
+      <section class="rounded-lg border border-line bg-surface lg:col-span-6">
+        <div class="border-b border-line px-5 py-3.5">
+          <h3 class="font-display text-sm font-semibold text-ink">Strategy &amp; Sector P&amp;L Attribution</h3>
+          <p class="text-[11px] text-muted">Realized net contribution grouped by strategy source</p>
+        </div>
+        @if (data.strategy_attribution.length === 0) {
+          <div class="px-5 py-12 text-center text-xs text-muted">
+            No closed trades yet. Run a Goal Plan or Replay session to populate P&amp;L attribution.
+          </div>
+        } @else {
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs">
+              <thead>
+                <tr class="border-b border-line text-[11px] text-muted">
+                  <th class="px-4 py-2.5 font-medium">Strategy</th>
+                  <th class="px-3 py-2.5 font-medium text-right">Trades</th>
+                  <th class="px-3 py-2.5 font-medium text-right">Win %</th>
+                  <th class="px-3 py-2.5 font-medium text-right">Fees</th>
+                  <th class="px-4 py-2.5 font-medium text-right">Net P&amp;L</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-line font-mono tabular-nums">
+                @for (s of data.strategy_attribution; track s.strategy) {
+                  <tr>
+                    <td class="px-4 py-2.5 font-sans font-medium text-ink">{{ s.strategy }}</td>
+                    <td class="px-3 py-2.5 text-right">{{ s.trades }}</td>
+                    <td class="px-3 py-2.5 text-right">{{ s.win_rate }}%</td>
+                    <td class="px-3 py-2.5 text-right text-warn">-{{ s.charges | inr }}</td>
+                    <td
+                      class="px-4 py-2.5 text-right font-semibold"
+                      [ngClass]="s.net >= 0 ? 'text-gain' : 'text-loss'"
+                    >
+                      {{ s.net >= 0 ? '+' : '' }}{{ s.net | inr }}
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+      </section>
+    </div>
+  </div>
+}

@@ -1,0 +1,258 @@
+<div class="space-y-6">
+  <section class="rounded-xl border border-line bg-surface p-6">
+    <div class="flex flex-wrap items-start justify-between gap-3">
+      <div>
+        <h2 class="font-display text-lg font-bold text-ink">Python Strategy Lab, Optimizer &amp; Monte Carlo</h2>
+        <p class="mt-0.5 text-xs text-muted">
+          Combines selectable NSE intraday signals in Python 3.11 with exact Indian fees, trailing stops, parameter grid sweeps, and stress-test distributions.
+        </p>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <button
+          type="button"
+          [disabled]="btLoading"
+          (click)="runBacktest()"
+          class="rounded-lg bg-accent px-4 py-2 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-60 transition-opacity whitespace-nowrap"
+        >
+          {{ btLoading ? 'Running…' : 'Run Backtest' }}
+        </button>
+        <button
+          type="button"
+          [disabled]="optLoading"
+          (click)="runOptimizer()"
+          class="rounded-lg border border-line bg-subtle px-4 py-2 text-xs font-semibold text-ink hover:bg-line disabled:opacity-60 transition-colors whitespace-nowrap"
+        >
+          {{ optLoading ? 'Optimizing…' : 'Optimize + Monte Carlo' }}
+        </button>
+      </div>
+    </div>
+
+    <div class="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-4 lg:grid-cols-8">
+      <div>
+        <label class="block text-[11px] text-muted">Symbol</label>
+        <select [(ngModel)]="symbol" class="mt-1 w-full rounded-lg border border-line bg-canvas px-2.5 py-1.5 font-mono text-xs text-ink">
+          @for (u of overview.universe; track u.symbol) {
+            <option [value]="u.symbol">{{ u.symbol }}</option>
+          }
+        </select>
+      </div>
+      <div>
+        <label class="block text-[11px] text-muted">Capital (₹)</label>
+        <input type="number" [(ngModel)]="capital" class="mt-1 w-full rounded-lg border border-line bg-canvas px-2.5 py-1.5 font-mono text-xs tabular-nums text-ink" />
+      </div>
+      <div>
+        <label class="block text-[11px] text-muted">Leverage</label>
+        <select [(ngModel)]="leverage" class="mt-1 w-full rounded-lg border border-line bg-canvas px-2.5 py-1.5 font-mono text-xs text-ink">
+          @for (l of [1, 2, 3, 4, 5]; track l) {
+            <option [ngValue]="l">{{ l }}x MIS</option>
+          }
+        </select>
+      </div>
+      <div>
+        <label class="block text-[11px] text-muted">EMA Fast</label>
+        <input type="number" [(ngModel)]="emaFast" class="mt-1 w-full rounded-lg border border-line bg-canvas px-2.5 py-1.5 font-mono text-xs tabular-nums text-ink" />
+      </div>
+      <div>
+        <label class="block text-[11px] text-muted">EMA Slow</label>
+        <input type="number" [(ngModel)]="emaSlow" class="mt-1 w-full rounded-lg border border-line bg-canvas px-2.5 py-1.5 font-mono text-xs tabular-nums text-ink" />
+      </div>
+      <div>
+        <label class="block text-[11px] text-muted">SL ATR ×</label>
+        <input type="number" step="0.1" [(ngModel)]="slMult" class="mt-1 w-full rounded-lg border border-line bg-canvas px-2.5 py-1.5 font-mono text-xs tabular-nums text-ink" />
+      </div>
+      <div>
+        <label class="block text-[11px] text-muted">TP ATR ×</label>
+        <input type="number" step="0.1" [(ngModel)]="tpMult" class="mt-1 w-full rounded-lg border border-line bg-canvas px-2.5 py-1.5 font-mono text-xs tabular-nums text-ink" />
+      </div>
+      <div>
+        <label class="block text-[11px] text-muted">MC Runs</label>
+        <input type="number" min="100" max="2000" step="100" [(ngModel)]="iterations" class="mt-1 w-full rounded-lg border border-line bg-canvas px-2.5 py-1.5 font-mono text-xs tabular-nums text-ink" />
+      </div>
+    </div>
+
+    <div class="mt-4 flex flex-wrap items-center gap-4 text-xs text-ink">
+      <label class="inline-flex items-center gap-1.5 cursor-pointer">
+        <input type="checkbox" [(ngModel)]="useVwap" class="accent-accent" /> VWAP
+      </label>
+      <label class="inline-flex items-center gap-1.5 cursor-pointer">
+        <input type="checkbox" [(ngModel)]="useOrb" class="accent-accent" /> ORB 15m
+      </label>
+      <label class="inline-flex items-center gap-1.5 cursor-pointer">
+        <input type="checkbox" [(ngModel)]="useEma" class="accent-accent" /> EMA Cross
+      </label>
+      <label class="inline-flex items-center gap-1.5 cursor-pointer">
+        <input type="checkbox" [(ngModel)]="useRsi" class="accent-accent" /> RSI Momentum
+      </label>
+      <label class="inline-flex items-center gap-1.5 cursor-pointer">
+        <input type="checkbox" [(ngModel)]="trailing" class="accent-accent" /> Trailing SL &amp; Breakeven
+      </label>
+      <label class="inline-flex items-center gap-1.5">
+        <span class="text-muted">Min Signals Agree:</span>
+        <select [(ngModel)]="minAgree" class="rounded border border-line bg-canvas px-1.5 py-0.5 font-mono text-xs">
+          <option value="2">2</option>
+          <option value="3">3</option>
+          <option value="4">4</option>
+        </select>
+      </label>
+    </div>
+  </section>
+
+  <!-- Backtest Results -->
+  @if (btResult; as bt) {
+    <section class="space-y-4">
+      <div class="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
+        <div class="rounded-xl border border-line bg-surface p-4">
+          <div class="text-xs text-muted">Net P&amp;L</div>
+          <div class="mt-1 font-mono text-lg font-bold tabular-nums" [ngClass]="bt.metrics.net_pnl >= 0 ? 'text-gain' : 'text-loss'">
+            {{ bt.metrics.net_pnl | inr }}
+          </div>
+        </div>
+        <div class="rounded-xl border border-line bg-surface p-4">
+          <div class="text-xs text-muted">Win Rate</div>
+          <div class="mt-1 font-mono text-lg font-bold tabular-nums text-ink">{{ bt.metrics.win_rate }}%</div>
+        </div>
+        <div class="rounded-xl border border-line bg-surface p-4">
+          <div class="text-xs text-muted">Profit Factor</div>
+          <div class="mt-1 font-mono text-lg font-bold tabular-nums text-ink">{{ bt.metrics.profit_factor }}</div>
+        </div>
+        <div class="rounded-xl border border-line bg-surface p-4">
+          <div class="text-xs text-muted">Expectancy</div>
+          <div class="mt-1 font-mono text-lg font-bold tabular-nums" [ngClass]="bt.metrics.expectancy >= 0 ? 'text-gain' : 'text-loss'">
+            {{ bt.metrics.expectancy | inr }}
+          </div>
+        </div>
+        <div class="rounded-xl border border-line bg-surface p-4">
+          <div class="text-xs text-muted">Max Drawdown</div>
+          <div class="mt-1 font-mono text-lg font-bold tabular-nums text-loss">{{ bt.metrics.max_drawdown | inr }}</div>
+        </div>
+        <div class="rounded-xl border border-line bg-surface p-4">
+          <div class="text-xs text-muted">Sharpe Proxy</div>
+          <div class="mt-1 font-mono text-lg font-bold tabular-nums text-ink">{{ bt.metrics.sharpe }}</div>
+        </div>
+      </div>
+
+      <div class="rounded-xl border border-line bg-surface p-5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 class="font-display text-base font-semibold text-ink">Backtest Equity Curve — {{ bt.symbol }}</h3>
+            <p class="text-xs text-muted">
+              {{ bt.metrics.total_trades }} simulated trades · Charges deducted: {{ bt.metrics.total_charges | inr }}
+            </p>
+          </div>
+        </div>
+        @let c = btCurveSvg;
+        <div class="mt-4 h-64 w-full rounded-lg border border-line bg-canvas/50 p-3 flex flex-col">
+          <div class="flex justify-between font-mono text-[10px] text-muted">
+            <span>Peak {{ c.maxVal | inr:0 }}</span>
+            <span>Floor {{ c.minVal | inr:0 }}</span>
+          </div>
+          <svg viewBox="0 0 640 190" class="w-full flex-1 overflow-visible">
+            <svg:line x1="14" [attr.y1]="c.zeroY" x2="626" [attr.y2]="c.zeroY" stroke="var(--border-line)" stroke-dasharray="4 4" />
+            @if (c.area) {
+              <svg:path [attr.d]="c.area" fill="var(--semantic-gain)" fill-opacity="0.14" />
+            }
+            @if (c.line) {
+              <svg:path [attr.d]="c.line" fill="none" stroke="var(--semantic-gain)" stroke-width="2.2" />
+            }
+          </svg>
+        </div>
+      </div>
+    </section>
+  }
+
+  <!-- Optimizer Leaderboard + Monte Carlo Fan -->
+  @if (optResult; as opt) {
+    <section class="grid grid-cols-1 gap-6 xl:grid-cols-12">
+      <div class="rounded-xl border border-line bg-surface p-5 xl:col-span-6">
+        <h3 class="font-display text-base font-semibold text-ink">
+          Monte Carlo Stress Test ({{ opt.monte_carlo.iterations }} runs)
+        </h3>
+        <div class="mt-2 grid grid-cols-2 gap-3 text-xs font-mono tabular-nums sm:grid-cols-4">
+          <div>
+            <span class="font-sans text-muted block">Prob Profit</span>
+            <span class="font-semibold text-gain">{{ opt.monte_carlo.summary.prob_profit }}%</span>
+          </div>
+          <div>
+            <span class="font-sans text-muted block">Prob Hit Goal</span>
+            <span class="font-semibold text-accent">{{ opt.monte_carlo.summary.prob_hit_goal }}%</span>
+          </div>
+          <div>
+            <span class="font-sans text-muted block">Prob Ruin (15%)</span>
+            <span class="font-semibold text-loss">{{ opt.monte_carlo.summary.prob_ruin }}%</span>
+          </div>
+          <div>
+            <span class="font-sans text-muted block">P95 Max DD</span>
+            <span class="font-semibold text-loss">{{ opt.monte_carlo.summary.worst_max_dd | inr }}</span>
+          </div>
+        </div>
+        @let mc = mcSvg;
+        <div class="mt-4 h-64 w-full rounded-lg border border-line bg-canvas/50 p-3 flex flex-col">
+          <div class="flex justify-between font-mono text-[10px] text-muted">
+            <span class="text-gain">P95 Upper</span>
+            <span class="text-accent">P50 Median</span>
+            <span class="text-loss">P5 Tail</span>
+          </div>
+          <svg viewBox="0 0 520 190" class="w-full flex-1 overflow-visible">
+            @if (mc.p95) {
+              <svg:path [attr.d]="mc.p95" fill="none" stroke="var(--semantic-gain)" stroke-width="1.6" />
+            }
+            @if (mc.p50) {
+              <svg:path [attr.d]="mc.p50" fill="none" stroke="var(--brand-accent)" stroke-width="2.2" />
+            }
+            @if (mc.p5) {
+              <svg:path [attr.d]="mc.p5" fill="none" stroke="var(--semantic-loss)" stroke-width="1.6" />
+            }
+          </svg>
+        </div>
+      </div>
+
+      <div class="rounded-xl border border-line bg-surface xl:col-span-6">
+        <div class="border-b border-line px-5 py-4">
+          <h3 class="font-display text-base font-semibold text-ink">Parameter Optimizer Leaderboard</h3>
+          <p class="text-xs text-muted">
+            {{ opt.tested_combinations }} combinations ranked on net return, profit factor &amp; drawdown
+          </p>
+        </div>
+        <div class="overflow-x-auto max-h-80 overflow-y-auto">
+          <table class="w-full text-left text-xs">
+            <thead>
+              <tr class="border-b border-line text-muted">
+                <th class="px-4 py-2.5 font-medium">EMA</th>
+                <th class="px-3 py-2.5 font-medium">SL/TP ATR</th>
+                <th class="px-3 py-2.5 font-medium text-right">Win %</th>
+                <th class="px-3 py-2.5 font-medium text-right">PF</th>
+                <th class="px-3 py-2.5 font-medium text-right">Net P&amp;L</th>
+                <th class="px-4 py-2.5 font-medium text-right">Apply</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-line font-mono tabular-nums">
+              @for (row of opt.leaderboard; track $index) {
+                <tr class="hover:bg-subtle/50">
+                  <td class="px-4 py-2.5">{{ row.params.ema_fast }}/{{ row.params.ema_slow }}</td>
+                  <td class="px-3 py-2.5">{{ row.params.sl_atr_mult }}x / {{ row.params.tp_atr_mult }}x</td>
+                  <td class="px-3 py-2.5 text-right">{{ row.metrics.win_rate }}%</td>
+                  <td class="px-3 py-2.5 text-right">{{ row.metrics.profit_factor }}</td>
+                  <td
+                    class="px-3 py-2.5 text-right font-semibold"
+                    [ngClass]="row.metrics.net_pnl >= 0 ? 'text-gain' : 'text-loss'"
+                  >
+                    {{ row.metrics.net_pnl | inr }}
+                  </td>
+                  <td class="px-4 py-2.5 text-right">
+                    <button
+                      type="button"
+                      (click)="applyOptimizerRow(row)"
+                      class="font-sans font-medium text-accent hover:underline"
+                    >
+                      Use
+                    </button>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  }
+</div>

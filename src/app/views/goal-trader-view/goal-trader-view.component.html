@@ -1,0 +1,411 @@
+<div class="space-y-5">
+  @let config = overview.config;
+  @let replay = overview.replay;
+  @let recentDecisions = overview.recent_decisions;
+  @let universe = overview.universe;
+
+  <section class="rounded-lg border border-line bg-surface p-5">
+    <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+      <div>
+        <h2 class="font-display text-lg font-bold text-ink">Daily Profit Goal &amp; Capital Planner</h2>
+        <p class="mt-0.5 text-xs text-muted">
+          Choose your target profit to see capital required, or enter your capital to see realistic net daily profit across your preferred NSE stocks.
+        </p>
+      </div>
+      <button
+        type="button"
+        (click)="toggleAutoTrader()"
+        class="inline-flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
+        [ngClass]="config.auto_trader_active ? 'bg-gain text-white hover:opacity-90' : 'border border-line bg-subtle text-ink hover:bg-line'"
+      >
+        <lucide-icon [img]="BotIcon" class="h-3.5 w-3.5" />
+        {{ config.auto_trader_active ? 'Auto-Trader Armed' : 'Auto-Trader Paused' }}
+      </button>
+    </div>
+
+    <div class="mt-4 inline-flex rounded-md bg-subtle p-1 text-xs font-medium">
+      <button
+        type="button"
+        (click)="plannerMode = 'goal_to_capital'"
+        class="rounded px-3 py-1.5 transition-colors whitespace-nowrap"
+        [ngClass]="plannerMode === 'goal_to_capital' ? 'bg-surface text-ink shadow-sm font-semibold' : 'text-muted hover:text-ink'"
+      >
+        Target Daily Profit → Capital Needed
+      </button>
+      <button
+        type="button"
+        (click)="plannerMode = 'capital_to_profit'"
+        class="rounded px-3 py-1.5 transition-colors whitespace-nowrap"
+        [ngClass]="plannerMode === 'capital_to_profit' ? 'bg-surface text-ink shadow-sm font-semibold' : 'text-muted hover:text-ink'"
+      >
+        My Capital → Expected Daily Profit
+      </button>
+    </div>
+
+    <div class="mt-4">
+      <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span class="font-medium text-ink">
+          Preferred Stocks <span class="font-normal text-muted">({{ preferredSymbols.length ? preferredSymbols.length + ' selected' : 'Auto-pick best from NSE universe' }})</span>
+        </span>
+        @if (preferredSymbols.length > 0) {
+          <button
+            type="button"
+            (click)="preferredSymbols = []"
+            class="text-accent hover:underline font-medium"
+          >
+            Reset to Auto-Pick Best
+          </button>
+        }
+      </div>
+      <div class="mt-2 flex flex-wrap gap-1.5">
+        @for (u of universe; track u.symbol) {
+          @let selected = preferredSymbols.includes(u.symbol);
+          <button
+            type="button"
+            (click)="togglePreferred(u.symbol)"
+            class="rounded-md border px-2.5 py-1 font-mono text-[11px] transition-colors whitespace-nowrap"
+            [ngClass]="selected ? 'border-accent bg-accent text-white font-semibold' : 'border-line bg-canvas text-ink hover:border-accent/60'"
+          >
+            {{ u.symbol }}
+          </button>
+        }
+      </div>
+    </div>
+
+    <form (ngSubmit)="generatePlans()" class="mt-5 grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-6">
+      <div>
+        <label class="block text-[11px] font-medium text-muted">Daily Net Goal (₹)</label>
+        <input
+          type="number"
+          min="1"
+          step="10"
+          name="dailyGoal"
+          [(ngModel)]="dailyGoal"
+          class="mt-1 w-full rounded-md border border-line bg-canvas px-3 py-2 font-mono text-sm tabular-nums text-ink focus:border-accent focus:outline-none"
+        />
+      </div>
+
+      <div>
+        <label class="block text-[11px] font-medium text-muted">
+          {{ plannerMode === 'capital_to_profit' ? 'My Available Capital (₹)' : 'Capital Cap (₹, optional)' }}
+        </label>
+        <input
+          type="number"
+          min="500"
+          step="500"
+          name="capitalLimit"
+          placeholder="Auto-calc minimum"
+          [(ngModel)]="capitalLimit"
+          class="mt-1 w-full rounded-md border border-line bg-canvas px-3 py-2 font-mono text-sm tabular-nums text-ink focus:border-accent focus:outline-none"
+        />
+      </div>
+
+      <div>
+        <label class="block text-[11px] font-medium text-muted">Risk Appetite</label>
+        <select
+          name="riskTier"
+          [(ngModel)]="riskTier"
+          class="mt-1 w-full rounded-md border border-line bg-canvas px-3 py-2 text-xs text-ink focus:border-accent focus:outline-none"
+        >
+          <option value="conservative">Conservative (Low Risk)</option>
+          <option value="balanced">Balanced (Standard R:R)</option>
+          <option value="aggressive">Aggressive (Momentum)</option>
+        </select>
+      </div>
+
+      <div>
+        <label class="block text-[11px] font-medium text-muted">MIS Leverage ({{ leverage }}x)</label>
+        <input
+          type="range"
+          min="1"
+          max="5"
+          step="1"
+          name="leverage"
+          [(ngModel)]="leverage"
+          class="mt-3 w-full accent-accent"
+        />
+      </div>
+
+      <div>
+        <label class="block text-[11px] font-medium text-muted">Slippage (bps)</label>
+        <input
+          type="number"
+          min="0"
+          max="50"
+          step="1"
+          name="slippageBps"
+          [(ngModel)]="slippageBps"
+          class="mt-1 w-full rounded-md border border-line bg-canvas px-3 py-2 font-mono text-sm tabular-nums text-ink focus:border-accent focus:outline-none"
+        />
+      </div>
+
+      <div class="flex items-end">
+        <button
+          type="submit"
+          [disabled]="loading"
+          class="w-full rounded-md bg-accent px-4 py-2 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-60 transition-opacity whitespace-nowrap"
+        >
+          {{ loading ? 'Calculating…' : plannerMode === 'goal_to_capital' ? 'Find Capital & Stocks' : 'Estimate Daily Profit' }}
+        </button>
+      </div>
+    </form>
+
+    <div class="mt-3 flex items-start gap-2 text-[11px] text-muted">
+      <lucide-icon [img]="InfoIcon" class="mt-0.5 h-3.5 w-3.5 shrink-0 text-warn" />
+      <span>
+        No strategy guarantees daily returns. Every figure accounts for real NSE brokerage, STT, exchange fees, SEBI, stamp duty, GST, and slippage—strictly in <strong class="text-ink">PAPER_TRADING_ONLY=true</strong> mode.
+      </span>
+    </div>
+  </section>
+
+  @if (planResult?.capital_profit_matrix?.length) {
+    @let matrix = planResult!.capital_profit_matrix!;
+    <section class="rounded-lg border border-line bg-surface">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-3.5">
+        <div>
+          <h3 class="font-display text-sm font-semibold text-ink">
+            Stock-by-Stock Capital Needed &amp; Expected Daily Profit Matrix
+          </h3>
+          <p class="text-[11px] text-muted">
+            Left: minimum margin ({{ leverage }}x MIS) to target {{ dailyGoalNum | inr:0 }} net · Right: net daily profit using {{ capitalLimitNum | inr:0 }} capital
+          </p>
+        </div>
+        <span class="font-mono text-[11px] text-muted">
+          Regime: <strong class="text-ink">{{ planResult!.overall_regime.replace('_', ' ') }}</strong>
+        </span>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-left text-xs">
+          <thead>
+            <tr class="border-b border-line text-[11px] text-muted">
+              <th class="px-4 py-2.5 font-medium">Stock</th>
+              <th class="px-3 py-2.5 font-medium">Signal</th>
+              <th class="px-3 py-2.5 font-medium text-right">Margin for ₹{{ dailyGoal }} Net</th>
+              <th class="px-3 py-2.5 font-medium text-right">Qty (Goal)</th>
+              <th class="px-3 py-2.5 font-medium text-right">Fees</th>
+              <th class="px-3 py-2.5 font-medium text-right">Conservative Net</th>
+              <th class="px-3 py-2.5 font-medium text-right">Realistic Net</th>
+              <th class="px-4 py-2.5 font-medium text-right">Max SL Risk</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-line font-mono tabular-nums">
+            @for (row of matrix; track row.symbol) {
+              <tr class="hover:bg-subtle/40 transition-colors">
+                <td class="px-4 py-2.5 font-sans">
+                  <div class="font-semibold text-ink">{{ row.symbol }}</div>
+                  <div class="text-[10px] text-muted">{{ row.sector }} · LTP ₹{{ row.ltp.toFixed(2) }}</div>
+                </td>
+                <td class="px-3 py-2.5">
+                  <span
+                    class="font-semibold"
+                    [ngClass]="row.action === 'BUY' ? 'text-gain' : row.action === 'SHORT' ? 'text-loss' : 'text-warn'"
+                  >
+                    {{ row.action }}
+                  </span>
+                </td>
+                <td class="px-3 py-2.5 text-right font-semibold text-ink">
+                  {{ row.margin_needed_for_goal | inr:0 }}
+                  <div class="text-[10px] font-normal text-muted">1x: {{ row.capital_1x_for_goal | inr:0 }}</div>
+                </td>
+                <td class="px-3 py-2.5 text-right text-ink">{{ row.qty_for_goal }}</td>
+                <td class="px-3 py-2.5 text-right text-warn">-{{ row.fees_for_goal | inr }}</td>
+                <td
+                  class="px-3 py-2.5 text-right"
+                  [ngClass]="row.conservative_net >= 0 ? 'text-gain' : 'text-loss'"
+                >
+                  {{ row.conservative_net >= 0 ? '+' : '' }}{{ row.conservative_net | inr }}
+                </td>
+                <td
+                  class="px-3 py-2.5 text-right font-semibold"
+                  [ngClass]="row.realistic_net >= 0 ? 'text-gain' : 'text-loss'"
+                >
+                  {{ row.realistic_net >= 0 ? '+' : '' }}{{ row.realistic_net | inr }}
+                  <div class="text-[10px] font-normal text-muted">{{ row.realistic_move_pct }}% move</div>
+                </td>
+                <td class="px-4 py-2.5 text-right text-loss">-{{ row.max_loss_sl | inr }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>
+  }
+
+  @if (planResult; as pr) {
+    <section class="space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 class="font-display text-sm font-semibold text-ink">
+            Ranked Multi-Strategy Plans ({{ pr.daily_goal | inr:0 }} Net Target)
+          </h3>
+          <p class="text-[11px] text-muted">
+            Snapshot {{ replay.current_time }} IST · Reverse-calculated after all NSE intraday taxes &amp; {{ slippageBps }} bps slippage
+          </p>
+        </div>
+        @if (replay.data_source !== 'upstox_live' && !replay.playing) {
+          <button
+            type="button"
+            (click)="runDemoReplay()"
+            class="inline-flex items-center gap-1.5 rounded-md border border-line bg-surface px-3 py-1.5 text-xs font-medium text-ink hover:bg-subtle transition-colors whitespace-nowrap"
+          >
+            <lucide-icon [img]="PlayIcon" class="h-3.5 w-3.5" />
+            Run Replay Clock (6x)
+          </button>
+        }
+      </div>
+
+      <div class="grid grid-cols-1 gap-4 xl:grid-cols-2">
+        @for (plan of pr.plans; track plan.id) {
+          <div
+            class="flex flex-col rounded-lg border bg-surface p-5"
+            [ngClass]="plan.recommended ? 'border-accent' : 'border-line'"
+          >
+            <div class="flex items-start justify-between gap-3">
+              <div>
+                <div class="flex flex-wrap items-center gap-1.5 text-[11px] text-muted">
+                  <span class="font-semibold text-ink">{{ plan.tier }}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{{ plan.subtitle }}</span>
+                  @if (plan.recommended) {
+                    <span aria-hidden="true">·</span>
+                    <span class="font-semibold text-accent">Best Fit</span>
+                  }
+                </div>
+                <h4 class="mt-1 font-display text-base font-bold text-ink">{{ plan.title }}</h4>
+              </div>
+              <div class="text-right font-mono tabular-nums">
+                <div class="text-[10px] text-muted">Confidence</div>
+                <div class="text-base font-bold text-ink">{{ plan.avg_confidence.toFixed(0) }}%</div>
+              </div>
+            </div>
+
+            <div class="mt-3.5 grid grid-cols-2 gap-3 border-y border-line py-3 sm:grid-cols-4 font-mono tabular-nums">
+              <div>
+                <div class="font-sans text-[10px] text-muted">Margin ({{ plan.leverage }}x)</div>
+                <div class="text-sm font-semibold text-ink">{{ plan.total_margin_required | inr:0 }}</div>
+                <div class="text-[10px] text-muted">1x: {{ plan.total_capital_1x | inr:0 }}</div>
+              </div>
+              <div>
+                <div class="font-sans text-[10px] text-muted">Gross Needed</div>
+                <div class="text-sm font-semibold text-gain">{{ plan.gross_profit_needed | inr }}</div>
+                <div class="text-[10px] text-muted">Net: {{ plan.expected_net_profit | inr }}</div>
+              </div>
+              <div>
+                <div class="font-sans text-[10px] text-muted">Fees &amp; Slip</div>
+                <div class="text-sm font-semibold text-warn">-{{ plan.total_charges | inr }}</div>
+                <div class="text-[10px] text-muted">NSE exact</div>
+              </div>
+              <div>
+                <div class="font-sans text-[10px] text-muted">Max Risk (SL)</div>
+                <div class="text-sm font-semibold text-loss">-{{ plan.max_loss_net | inr }}</div>
+                <div class="text-[10px] text-muted">R:R {{ plan.reward_risk.toFixed(2) }}x</div>
+              </div>
+            </div>
+
+            <div class="mt-3 space-y-2">
+              @for (leg of plan.legs; track leg.symbol) {
+                <div class="rounded-md bg-subtle/60 p-3 text-xs">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex items-center gap-2">
+                      <span class="font-display font-bold text-ink">{{ leg.symbol }}</span>
+                      <span
+                        class="inline-flex items-center gap-1 font-mono font-semibold"
+                        [ngClass]="leg.direction === 'BUY' ? 'text-gain' : 'text-loss'"
+                      >
+                        <lucide-icon [img]="leg.direction === 'BUY' ? TrendingUpIcon : TrendingDownIcon" class="h-3 w-3" />
+                        {{ leg.direction }} ×{{ leg.qty }}
+                      </span>
+                      <span class="text-[11px] text-muted">{{ leg.feasibility }} ({{ leg.target_atr_ratio }}x ATR)</span>
+                    </div>
+                    <span class="font-mono text-[11px] text-muted">{{ leg.agreeing_strategies }}/{{ leg.total_strategies }} agree</span>
+                  </div>
+                  <div class="mt-1.5 grid grid-cols-2 gap-2 font-mono text-[11px] tabular-nums sm:grid-cols-4">
+                    <div><span class="text-muted">Entry </span><span class="text-ink">{{ leg.entry_price.toFixed(2) }}</span></div>
+                    <div><span class="text-muted">TP </span><span class="text-gain">{{ leg.target_price.toFixed(2) }}</span></div>
+                    <div><span class="text-muted">SL </span><span class="text-loss">{{ leg.stop_loss.toFixed(2) }}</span></div>
+                    <div><span class="text-muted">Trail </span><span class="text-ink">{{ leg.trailing_trigger.toFixed(2) }}</span></div>
+                  </div>
+                </div>
+              }
+            </div>
+
+            <ul class="mt-3.5 space-y-1 text-xs text-muted">
+              @for (line of plan.why_plan; track $index) {
+                <li class="flex items-start gap-1.5">
+                  <lucide-icon [img]="CheckCircle2Icon" class="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />
+                  <span>{{ line }}</span>
+                </li>
+              }
+            </ul>
+
+            <div class="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-3">
+              <button
+                type="button"
+                [disabled]="activatingId !== null"
+                (click)="activate(plan, true, true)"
+                class="flex-1 rounded-md bg-accent px-3.5 py-2 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-60 transition-opacity whitespace-nowrap"
+              >
+                {{ activatingId === plan.id + ':exec' ? 'Activating…' : 'Execute Paper + Arm Auto' }}
+              </button>
+              <button
+                type="button"
+                [disabled]="activatingId !== null"
+                (click)="activate(plan, false, true)"
+                class="rounded-md border border-line bg-surface px-3 py-2 text-xs font-medium text-ink hover:bg-subtle disabled:opacity-60 transition-colors whitespace-nowrap"
+              >
+                Arm Auto-Wait
+              </button>
+            </div>
+          </div>
+        }
+      </div>
+    </section>
+  } @else {
+    <section class="rounded-lg border border-line bg-surface p-5">
+      <div class="flex items-center gap-2">
+        <lucide-icon [img]="SparklesIcon" class="h-4 w-4 text-accent" />
+        <h3 class="font-display text-sm font-semibold text-ink">How the Two-Way Goal Planner Works</h3>
+      </div>
+      <div class="mt-3 grid grid-cols-1 gap-3 md:grid-cols-3 text-xs text-muted">
+        <div class="rounded-md bg-subtle/50 p-3.5">
+          <div class="font-semibold text-ink">1. Select Stocks or Auto-Pick</div>
+          <p class="mt-1 leading-relaxed">Click preferred stocks like RELIANCE, SBIN, or TATAMOTORS—or leave empty to let Python score the entire liquid NSE universe.</p>
+        </div>
+        <div class="rounded-md bg-subtle/50 p-3.5">
+          <div class="font-semibold text-ink">2. Goal → Capital OR Capital → Profit</div>
+          <p class="mt-1 leading-relaxed">Reverse-solve exact margin needed for your custom target ({{ dailyGoalNum | inr:0 }} net/day) after NSE taxes, or check how much realistic profit your available capital can target.</p>
+        </div>
+        <div class="rounded-md bg-subtle/50 p-3.5">
+          <div class="font-semibold text-ink">3. Autonomous Protection</div>
+          <p class="mt-1 leading-relaxed">Once armed, ArthaPaper manages entries, breakeven locks, trailing stops, Daily Goal Lock, and 3:15 PM IST auto-square-off.</p>
+        </div>
+      </div>
+      <div class="mt-3 flex items-center gap-1.5 text-[11px] text-muted">
+        <lucide-icon [img]="ShieldCheckIcon" class="h-3.5 w-3.5 text-gain" />
+        <span>Click <strong class="text-ink">Find Capital &amp; Stocks</strong> or <strong class="text-ink">Estimate Daily Profit</strong> above to generate live results.</span>
+      </div>
+    </section>
+  }
+
+  <section class="rounded-lg border border-line bg-surface">
+    <div class="flex items-center justify-between border-b border-line px-4 py-3">
+      <h3 class="font-display text-sm font-semibold text-ink">Autonomous Decision Stream</h3>
+      <span class="text-[11px] text-muted">{{ recentDecisions.length }} recent events</span>
+    </div>
+    <div class="max-h-60 divide-y divide-line overflow-y-auto">
+      @if (recentDecisions.length === 0) {
+        <div class="px-4 py-7 text-center text-xs text-muted">No decisions logged yet.</div>
+      } @else {
+        @for (d of recentDecisions; track d.id) {
+          <div class="px-4 py-2.5 text-[11px]">
+            <div class="flex items-center justify-between font-mono text-ink">
+              <span class="font-semibold">{{ d.event_type }}{{ d.symbol ? ' · ' + d.symbol : '' }}{{ d.price ? ' @ ₹' + d.price.toFixed(2) : '' }}</span>
+              <span class="tabular-nums text-muted">{{ d.mode }} · {{ formatTime(d.created_at) }}</span>
+            </div>
+            <p class="mt-0.5 text-muted">{{ d.reasoning }}</p>
+          </div>
+        }
+      }
+    </div>
+  </section>
+</div>

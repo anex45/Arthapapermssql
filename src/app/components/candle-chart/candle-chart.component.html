@@ -1,0 +1,143 @@
+@if (!candles.length || !computed) {
+  <div class="flex h-72 items-center justify-center border border-line rounded-lg bg-subtle/40 text-sm text-muted">
+    No candle data loaded for this symbol.
+  </div>
+} @else {
+  @let cData = computed;
+  @let active = candles[activeIdx];
+  <div class="w-full">
+    <div class="flex flex-wrap items-center justify-between gap-2 pb-2 text-xs font-mono tabular-nums text-muted">
+      <div class="flex flex-wrap items-center gap-3">
+        <span class="text-ink font-semibold">{{ active.time }} IST</span>
+        <span>O <span class="text-ink">{{ active.open.toFixed(2) }}</span></span>
+        <span>H <span class="text-gain">{{ active.high.toFixed(2) }}</span></span>
+        <span>L <span class="text-loss">{{ active.low.toFixed(2) }}</span></span>
+        <span>C <span class="text-ink">{{ active.close.toFixed(2) }}</span></span>
+        <span>Vol <span class="text-ink">{{ active.volume.toLocaleString('en-IN') }}</span></span>
+      </div>
+      <div class="flex flex-wrap items-center gap-3">
+        @if (showVwap) {
+          <span class="text-warn">VWAP {{ cData.vwap[activeIdx].toFixed(2) }}</span>
+        }
+        @if (showEma) {
+          <span class="text-accent">EMA9 {{ cData.e9[activeIdx].toFixed(2) }}</span>
+          <span class="text-muted">EMA21 {{ cData.e21[activeIdx].toFixed(2) }}</span>
+        }
+      </div>
+    </div>
+
+    <svg
+      [attr.viewBox]="'0 0 ' + width + ' ' + height"
+      class="w-full h-auto select-none overflow-visible"
+      (mouseleave)="hoverIdx = null"
+      (mousemove)="onMouseMove($event, cData.xStep)"
+    >
+      @for (pt of cData.priceTicks; track $index) {
+        @let py = yPrice(pt, cData.minP, cData.maxP);
+        <svg:g>
+          <svg:line [attr.x1]="padLeft" [attr.x2]="width - padRight" [attr.y1]="py" [attr.y2]="py" stroke="var(--border-line)" stroke-dasharray="2 3" stroke-width="1" />
+          <svg:text [attr.x]="width - padRight + 8" [attr.y]="py + 4" fill="var(--text-muted)" font-size="10" font-family="JetBrains Mono, monospace">
+            {{ pt.toFixed(2) }}
+          </svg:text>
+        </svg:g>
+      }
+
+      @if (showOrb) {
+        @let orbTopY = yPrice(cData.orbHigh, cData.minP, cData.maxP);
+        @let orbBotY = yPrice(cData.orbLow, cData.minP, cData.maxP);
+        <svg:g>
+          <svg:rect
+            [attr.x]="padLeft"
+            [attr.width]="plotW"
+            [attr.y]="orbTopY < orbBotY ? orbTopY : orbBotY"
+            [attr.height]="orbBoxHeight(orbTopY, orbBotY)"
+            fill="var(--brand-accent)"
+            fill-opacity="0.06"
+          />
+          <svg:line [attr.x1]="padLeft" [attr.x2]="width - padRight" [attr.y1]="orbTopY" [attr.y2]="orbTopY" stroke="var(--brand-accent)" stroke-opacity="0.5" stroke-dasharray="4 4" stroke-width="1" />
+          <svg:line [attr.x1]="padLeft" [attr.x2]="width - padRight" [attr.y1]="orbBotY" [attr.y2]="orbBotY" stroke="var(--brand-accent)" stroke-opacity="0.5" stroke-dasharray="4 4" stroke-width="1" />
+        </svg:g>
+      }
+
+      @if (position) {
+        @let entryY = yPrice(position.entry_price, cData.minP, cData.maxP);
+        @let tpY = yPrice(position.target_price, cData.minP, cData.maxP);
+        @let slY = yPrice(position.stop_loss, cData.minP, cData.maxP);
+        <svg:g font-family="JetBrains Mono, monospace" font-size="9">
+          <svg:line [attr.x1]="padLeft" [attr.x2]="width - padRight" [attr.y1]="entryY" [attr.y2]="entryY" stroke="var(--text-muted)" stroke-dasharray="3 3" stroke-width="1.2" />
+          <svg:text [attr.x]="padLeft + 4" [attr.y]="entryY - 3" fill="var(--text-muted)">ENTRY {{ position.entry_price.toFixed(2) }}</svg:text>
+          <svg:line [attr.x1]="padLeft" [attr.x2]="width - padRight" [attr.y1]="tpY" [attr.y2]="tpY" stroke="var(--semantic-gain)" stroke-width="1.3" />
+          <svg:text [attr.x]="padLeft + 4" [attr.y]="tpY - 3" fill="var(--semantic-gain)">TP {{ position.target_price.toFixed(2) }}</svg:text>
+          <svg:line [attr.x1]="padLeft" [attr.x2]="width - padRight" [attr.y1]="slY" [attr.y2]="slY" stroke="var(--semantic-loss)" stroke-width="1.3" />
+          <svg:text [attr.x]="padLeft + 4" [attr.y]="slY + 10" fill="var(--semantic-loss)">{{ position.breakeven_locked ? 'TRAIL SL' : 'SL' }} {{ position.stop_loss.toFixed(2) }}</svg:text>
+        </svg:g>
+      }
+
+      @for (c of candles; track $index) {
+        @let vy = yVol(c.volume, cData.volTop, cData.maxVol);
+        <svg:rect
+          [attr.x]="xAt($index, cData.xStep) - cData.candleW / 2"
+          [attr.y]="vy"
+          [attr.width]="cData.candleW"
+          [attr.height]="cData.volTop + volHeight - vy > 1 ? cData.volTop + volHeight - vy : 1"
+          [attr.fill]="c.close >= c.open ? 'var(--semantic-gain)' : 'var(--semantic-loss)'"
+          fill-opacity="0.24"
+        />
+      }
+
+      @for (c of candles; track $index) {
+        @let color = c.close >= c.open ? 'var(--semantic-gain)' : 'var(--semantic-loss)';
+        @let cx = xAt($index, cData.xStep);
+        @let hiY = yPrice(c.high, cData.minP, cData.maxP);
+        @let loY = yPrice(c.low, cData.minP, cData.maxP);
+        @let yTop = yPrice(c.open > c.close ? c.open : c.close, cData.minP, cData.maxP);
+        @let yBot = yPrice(c.open < c.close ? c.open : c.close, cData.minP, cData.maxP);
+        <svg:g>
+          <svg:line [attr.x1]="cx" [attr.x2]="cx" [attr.y1]="hiY" [attr.y2]="loY" [attr.stroke]="color" stroke-width="1.15" />
+          <svg:rect
+            [attr.x]="cx - cData.candleW / 2"
+            [attr.y]="yTop"
+            [attr.width]="cData.candleW"
+            [attr.height]="yBot - yTop > 1.5 ? yBot - yTop : 1.5"
+            [attr.fill]="color"
+            fill-opacity="0.92"
+            rx="0.5"
+          />
+        </svg:g>
+      }
+
+      @if (showVwap) {
+        <svg:polyline fill="none" stroke="var(--semantic-warn)" stroke-width="1.5" [attr.points]="polyline(cData.vwap, cData.xStep, cData.minP, cData.maxP)" />
+      }
+      @if (showEma) {
+        <svg:polyline fill="none" stroke="var(--brand-accent)" stroke-width="1.35" [attr.points]="polyline(cData.e9, cData.xStep, cData.minP, cData.maxP)" />
+        <svg:polyline fill="none" stroke="var(--text-muted)" stroke-dasharray="3 2" stroke-width="1.25" [attr.points]="polyline(cData.e21, cData.xStep, cData.minP, cData.maxP)" />
+      }
+
+      @if (hoverIdx !== null && hoverIdx < candles.length) {
+        <svg:line
+          [attr.x1]="xAt(hoverIdx, cData.xStep)"
+          [attr.x2]="xAt(hoverIdx, cData.xStep)"
+          [attr.y1]="padTop"
+          [attr.y2]="cData.volTop + volHeight"
+          stroke="var(--text-muted)"
+          stroke-dasharray="2 2"
+          stroke-width="1"
+        />
+      }
+
+      @for (idx of cData.timeTickIndices; track idx) {
+        <svg:text
+          [attr.x]="xAt(idx, cData.xStep)"
+          [attr.y]="height - 6"
+          text-anchor="middle"
+          fill="var(--text-muted)"
+          font-size="10"
+          font-family="JetBrains Mono, monospace"
+        >
+          {{ candles[idx].time }}
+        </svg:text>
+      }
+    </svg>
+  </div>
+}

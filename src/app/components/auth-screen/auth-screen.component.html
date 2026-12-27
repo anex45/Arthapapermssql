@@ -1,0 +1,598 @@
+<div class="min-h-screen bg-canvas text-ink flex flex-col">
+  <!-- Strict 3-Zone Top Bar -->
+  <header class="sticky top-0 z-30 border-b border-line bg-surface/95 backdrop-blur-sm">
+    <div class="mx-auto flex max-w-[1280px] items-center justify-between gap-8 px-6 py-4">
+      <a
+        href="#top"
+        class="font-display text-lg font-bold tracking-tight text-ink whitespace-nowrap shrink-0"
+      >
+        ArthaPaper
+      </a>
+
+      <nav class="hidden md:flex items-center gap-7 text-sm font-medium text-muted">
+        <a href="#platform" class="hover:text-ink transition-colors whitespace-nowrap shrink-0">Capabilities</a>
+        <a href="#workflow" class="hover:text-ink transition-colors whitespace-nowrap shrink-0">How It Works</a>
+        <a href="#strategies" class="hover:text-ink transition-colors whitespace-nowrap shrink-0">Strategies</a>
+        <a href="#access" class="hover:text-ink transition-colors whitespace-nowrap shrink-0">Account Access</a>
+      </nav>
+
+      <div class="flex items-center gap-2.5 shrink-0">
+        <button
+          type="button"
+          (click)="toggleTheme.emit()"
+          [attr.aria-label]="dark ? 'Switch to Light mode' : 'Switch to Dark mode'"
+          [title]="dark ? 'Switch to Light mode' : 'Switch to Dark mode'"
+          class="inline-flex h-8 w-8 items-center justify-center rounded-full border border-line bg-canvas text-ink hover:bg-subtle transition-colors shrink-0"
+        >
+          <lucide-icon [img]="dark ? SunIcon : MoonIcon" class="h-3.5 w-3.5" />
+        </button>
+        <button
+          type="button"
+          (click)="openAuthModal()"
+          class="rounded-md bg-ink px-4 py-2 text-xs font-semibold text-canvas hover:opacity-90 transition-opacity whitespace-nowrap shrink-0"
+        >
+          Sign In
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="top" class="flex-1">
+    <!-- Full-Width Hero Banner with Starting Copy Layered Inside the Visual -->
+    <section class="relative w-full overflow-hidden border-b border-line bg-[#0B0E14]">
+      @if (!heroImgFailed) {
+        <img
+          [src]="heroDeskImg"
+          alt="Institutional quantitative equity desk running intraday candlestick and portfolio risk displays"
+          referrerpolicy="no-referrer"
+          (error)="heroImgFailed = true"
+          class="absolute inset-0 h-full w-full object-cover object-center"
+        />
+        <div class="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#090C11]/95 via-[#090C11]/80 to-[#090C11]/35"></div>
+        <div class="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#090C11]/90 via-transparent to-[#090C11]/45"></div>
+      } @else {
+        <div class="pointer-events-none absolute inset-0 flex items-center justify-end pr-12 opacity-20">
+          <lucide-icon [img]="CandlestickChartIcon" class="h-48 w-48 text-white" />
+        </div>
+      }
+
+      <div class="relative z-10 mx-auto flex min-h-[480px] max-w-[1280px] flex-col justify-between px-6 py-14 lg:min-h-[540px] lg:py-20">
+        <div class="max-w-2xl">
+          <div class="text-xs font-medium text-white/75">
+            NSE Equity Intraday · Simulated Paper Execution Desk
+          </div>
+          <h1 class="mt-4 font-display text-[clamp(2.35rem,4.2vw,3.65rem)] font-bold leading-[1.06] tracking-tight text-white text-balance">
+            Institutional NSE Intraday Simulation, Built for Net P&amp;L.
+          </h1>
+          <p class="mt-5 max-w-xl text-base sm:text-lg leading-relaxed text-white/80">
+            Pair built-in and custom Python strategies with exact Indian brokerage, STT, exchange charges, stamp duty, and GST math—live on Upstox quotes or session replay with zero real broker orders.
+          </p>
+
+          <div class="mt-8 flex flex-wrap items-center gap-6">
+            <button
+              type="button"
+              (click)="openAuthModal()"
+              class="inline-flex items-center gap-2 rounded-md bg-accent px-5 py-2.5 text-sm font-semibold text-white hover:opacity-90 transition-opacity whitespace-nowrap shrink-0"
+            >
+              Open Trading Desk
+              <lucide-icon [img]="ArrowRightIcon" class="h-4 w-4" />
+            </button>
+            <a
+              href="#workflow"
+              class="text-sm font-medium text-white/90 underline decoration-white/40 underline-offset-4 hover:text-white hover:decoration-white transition-colors whitespace-nowrap shrink-0"
+            >
+              See How It Works
+            </a>
+          </div>
+        </div>
+
+        <div class="mt-12 flex flex-wrap items-center justify-between gap-4 border-t border-white/15 pt-5 text-xs text-white/75">
+          <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <span>Read-only Upstox v2/v3 quotes</span>
+            <span aria-hidden="true">·</span>
+            <span>PostgreSQL multi-user ledger</span>
+            <span aria-hidden="true">·</span>
+            <span>Custom Python AST sandbox</span>
+            <span aria-hidden="true">·</span>
+            <span>Two-way Telegram alerts</span>
+          </div>
+          <div class="font-mono tabular-nums text-white/70 whitespace-nowrap">
+            Mumbai Session Clock · 09:15–15:30 IST
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4-Column Factual Specification Strip Below Hero -->
+    <section class="mx-auto max-w-[1280px] px-6 py-10">
+      <div class="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-line rounded-lg border border-line bg-surface">
+        <div class="p-5">
+          <div class="font-mono text-2xl font-bold tabular-nums text-ink">0</div>
+          <div class="mt-1 text-xs font-medium text-ink">Live Broker Order Routes</div>
+          <div class="mt-0.5 text-[11px] text-muted">Hard-locked paper simulation</div>
+        </div>
+        <div class="p-5">
+          <div class="font-mono text-2xl font-bold tabular-nums text-ink">15</div>
+          <div class="mt-1 text-xs font-medium text-ink">NSE Liquid Equity Leaders</div>
+          <div class="mt-0.5 text-[11px] text-muted">Banks, IT, Auto, Energy, Metals</div>
+        </div>
+        <div class="p-5">
+          <div class="font-mono text-2xl font-bold tabular-nums text-ink">7</div>
+          <div class="mt-1 text-xs font-medium text-ink">Statutory Fee Components</div>
+          <div class="mt-0.5 text-[11px] text-muted">Brokerage, STT, Exchange, SEBI, Stamp, GST, Slippage</div>
+        </div>
+        <div class="p-5">
+          <div class="font-mono text-2xl font-bold tabular-nums text-ink">3:15 PM</div>
+          <div class="mt-1 text-xs font-medium text-ink">MIS Auto Square-Off Cutoff</div>
+          <div class="mt-0.5 text-[11px] text-muted">Deterministic intraday risk guard</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 1: Capabilities Asymmetric Bento Grid -->
+    <section id="platform" class="border-t border-line bg-surface/40">
+      <div class="mx-auto max-w-[1280px] px-6 py-16 lg:py-20">
+        <div class="max-w-2xl">
+          <div class="text-xs font-medium text-muted">Platform Capabilities</div>
+          <h2 class="mt-2 font-display text-2xl sm:text-3xl font-bold tracking-tight text-ink text-balance">
+            01. Deterministic Execution, Python Research &amp; Net-Fee Precision
+          </h2>
+          <p class="mt-3 text-sm leading-relaxed text-muted">
+            Every subsystem is engineered around after-tax intraday profitability rather than gross paper wins.
+          </p>
+        </div>
+
+        <div class="mt-10 grid grid-cols-1 gap-6 lg:grid-cols-12">
+          <div class="lg:col-span-7 rounded-lg border border-line bg-surface p-7 flex flex-col justify-between">
+            <div>
+              <div class="text-xs font-medium text-muted">Goal-to-Capital Engine</div>
+              <h3 class="mt-2 font-display text-xl font-semibold text-ink">
+                Reverse-Calculate Quantity, Margin &amp; Net Break-Even Before Entry
+              </h3>
+              <p class="mt-3 text-sm leading-relaxed text-muted">
+                Specify a daily net profit target or an available intraday capital cap. The Node + Python planner computes exact MIS margin across 1×–5× leverage, realistic ATR move ratios, statutory Indian charges, and ranked stock picks—then routes trades strictly into the paper ledger.
+              </p>
+            </div>
+            <div class="mt-6 pt-5 border-t border-line grid grid-cols-3 gap-4 font-mono tabular-nums text-xs">
+              <div>
+                <div class="text-muted font-sans">Fee Accuracy</div>
+                <div class="mt-0.5 font-semibold text-ink">100% NSE MIS</div>
+              </div>
+              <div>
+                <div class="text-muted font-sans">Execution Modes</div>
+                <div class="mt-0.5 font-semibold text-ink">Live + Replay</div>
+              </div>
+              <div>
+                <div class="text-muted font-sans">Order Guard</div>
+                <div class="mt-0.5 font-semibold text-gain">SL / Trailing / TP</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="lg:col-span-5 rounded-lg border border-line bg-surface p-7 flex flex-col justify-between">
+            <div>
+              <div class="text-xs font-medium text-muted">Custom Strategy Studio</div>
+              <h3 class="mt-2 font-display text-xl font-semibold text-ink">
+                Inspect Built-In Python Scripts &amp; Backtest Your Own
+              </h3>
+              <p class="mt-3 text-sm leading-relaxed text-muted">
+                Read the source of every built-in strategy engine directly inside the workbench, or write and save custom Python signal scripts. Every script runs inside an AST import-whitelisted Python 3.11 sandbox with scrubbed process environments.
+              </p>
+            </div>
+            <div class="mt-6 pt-5 border-t border-line flex items-center justify-between text-xs text-muted font-mono">
+              <span>AST Security Validator</span>
+              <span class="text-ink font-semibold">Zero Secret Access</span>
+            </div>
+          </div>
+
+          <div class="lg:col-span-5 rounded-lg border border-line bg-surface overflow-hidden flex flex-col">
+            <div class="h-56 w-full bg-subtle overflow-hidden">
+              @if (!riskImgFailed) {
+                <img
+                  [src]="riskDetailImg"
+                  alt="Quantitative risk journal and intraday equity curve printout on dark basalt desk"
+                  referrerpolicy="no-referrer"
+                  (error)="riskImgFailed = true"
+                  class="h-full w-full object-cover"
+                />
+              } @else {
+                <div class="flex h-full items-center justify-center text-xs text-muted">
+                  Intraday Risk &amp; Equity Telemetry
+                </div>
+              }
+            </div>
+            <div class="p-7 flex-1 flex flex-col justify-between">
+              <div>
+                <div class="text-xs font-medium text-muted">Risk &amp; Drawdown Governance</div>
+                <h3 class="mt-2 font-display text-lg font-semibold text-ink">
+                  Daily Max-Loss Locks &amp; Emergency Kill Switch
+                </h3>
+                <p class="mt-2 text-sm leading-relaxed text-muted">
+                  Enforce maximum open slots, daily drawdown halts, trailing breakeven triggers, and instant one-click square-off across all open paper positions.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div class="lg:col-span-7 rounded-lg border border-line bg-surface p-7 flex flex-col justify-between">
+            <div>
+              <div class="text-xs font-medium text-muted">Strategy Attribution &amp; Local Portability</div>
+              <h3 class="mt-2 font-display text-xl font-semibold text-ink">
+                Rank Every Strategy × Stock Pairing by Realized Net Profit
+              </h3>
+              <p class="mt-3 text-sm leading-relaxed text-muted">
+                Drill down into every strategy and symbol combination—inspection includes exact parameters used, trade count, win rate, gross profit, deducted NSE fees, and net realized P&amp;L. All trades and scripts persist in PostgreSQL, and the full codebase downloads cleanly as a ready-to-run ZIP archive.
+              </p>
+            </div>
+            <div class="mt-6 pt-5 border-t border-line grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+              <div>
+                <div class="text-muted">Database Engine</div>
+                <div class="mt-0.5 font-mono font-semibold text-ink">PostgreSQL (Drizzle ORM)</div>
+              </div>
+              <div>
+                <div class="text-muted">Remote Control</div>
+                <div class="mt-0.5 font-mono font-semibold text-ink">Telegram Bot Alerts</div>
+              </div>
+              <div>
+                <div class="text-muted">Portability</div>
+                <div class="mt-0.5 font-mono font-semibold text-ink">ZIP + HOW_TO_RUN.md</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 2: End-to-End User Workflow (Interactive Tabs) -->
+    <section id="workflow" class="border-t border-line">
+      <div class="mx-auto max-w-[1280px] px-6 py-16 lg:py-20">
+        <div class="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+          <div class="max-w-2xl">
+            <div class="text-xs font-medium text-muted">End-to-End User Flow</div>
+            <h2 class="mt-2 font-display text-2xl sm:text-3xl font-bold tracking-tight text-ink text-balance">
+              02. How ArthaPaper Works End-to-End
+            </h2>
+            <p class="mt-3 text-sm leading-relaxed text-muted">
+              Walk through each step—from signing in and customizing your own INR targets to selecting predefined or custom Python strategies, automating paper trades, and auditing P&amp;L.
+            </p>
+          </div>
+          <div class="text-xs text-muted">
+            Select a step tab to inspect inputs &amp; outputs
+          </div>
+        </div>
+
+        <div class="mt-8">
+          <app-workflow-guide
+            actionPrefix="Try in Desk"
+            (stepAction)="openAuthModal()"
+          />
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 3: Quantitative Strategy Matrix -->
+    <section id="strategies" class="border-t border-line bg-surface/40">
+      <div class="mx-auto max-w-[1280px] px-6 py-16 lg:py-20">
+        <div class="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+          <div>
+            <div class="text-xs font-medium text-muted">Python 3.11 Research Stack</div>
+            <h2 class="mt-2 font-display text-2xl sm:text-3xl font-bold tracking-tight text-ink">
+              03. Built-In &amp; Custom Quantitative Strategy Engines
+            </h2>
+          </div>
+          <div class="text-xs text-muted">
+            All strategies run identical fee &amp; slippage simulation models
+          </div>
+        </div>
+
+        <div class="mt-8 overflow-x-auto rounded-lg border border-line bg-surface">
+          <table class="w-full text-left text-xs">
+            <thead class="border-b border-line bg-subtle/50 text-muted">
+              <tr>
+                <th class="py-3.5 px-5 font-medium">Strategy Module</th>
+                <th class="py-3.5 px-4 font-medium whitespace-nowrap">Active IST Window</th>
+                <th class="py-3.5 px-4 font-medium">Signal Mechanism</th>
+                <th class="py-3.5 px-5 font-medium">Exit &amp; Risk Rule</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-line">
+              @for (s of strategySpecs; track s.name) {
+                <tr class="hover:bg-subtle/30 transition-colors">
+                  <td class="py-3.5 px-5 font-semibold text-ink whitespace-nowrap">{{ s.name }}</td>
+                  <td class="py-3.5 px-4 font-mono tabular-nums text-muted whitespace-nowrap">{{ s.window }}</td>
+                  <td class="py-3.5 px-4 text-muted leading-relaxed">{{ s.mechanism }}</td>
+                  <td class="py-3.5 px-5 text-ink whitespace-nowrap">{{ s.exitRule }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 4: Security & Enterprise Governance -->
+    <section id="architecture" class="border-t border-line">
+      <div class="mx-auto max-w-[1280px] px-6 py-16 lg:py-20">
+        <div class="max-w-2xl">
+          <div class="text-xs font-medium text-muted">Security &amp; Isolation</div>
+          <h2 class="mt-2 font-display text-2xl sm:text-3xl font-bold tracking-tight text-ink">
+            04. Multi-User Authentication &amp; Credential Protection
+          </h2>
+        </div>
+
+        <div class="mt-8 grid grid-cols-1 gap-6 md:grid-cols-3">
+          <div class="rounded-lg border border-line bg-surface p-6">
+            <div class="flex items-center gap-2.5 text-sm font-semibold text-ink">
+              <lucide-icon [img]="ShieldCheckIcon" class="h-4 w-4 text-gain shrink-0" />
+              Owner Environment Bridge
+            </div>
+            <p class="mt-3 text-xs leading-relaxed text-muted">
+              Server-side Upstox and Telegram environment secrets map strictly to the designated Owner identity. Secondary user accounts never inherit Owner API keys.
+            </p>
+          </div>
+
+          <div class="rounded-lg border border-line bg-surface p-6">
+            <div class="flex items-center gap-2.5 text-sm font-semibold text-ink">
+              <lucide-icon [img]="KeyRoundIcon" class="h-4 w-4 text-accent shrink-0" />
+              AES-256-GCM Credential Vault
+            </div>
+            <p class="mt-3 text-xs leading-relaxed text-muted">
+              User-provided Upstox tokens, Telegram bot credentials, and MSSQL strings are encrypted with authenticated AES-256-GCM before storage in PostgreSQL.
+            </p>
+          </div>
+
+          <div class="rounded-lg border border-line bg-surface p-6">
+            <div class="flex items-center gap-2.5 text-sm font-semibold text-ink">
+              <lucide-icon [img]="LockIcon" class="h-4 w-4 text-muted shrink-0" />
+              In-Memory Session Enforcement
+            </div>
+            <p class="mt-3 text-xs leading-relaxed text-muted">
+              Every backend API route enforces JWT verification on the server. Session tokens stay strictly in memory—never persisted in browser localStorage—and revoke on sign-out.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 5: Enterprise Account Access / Embedded Login -->
+    <section id="access" class="border-t border-line bg-surface/40">
+      <div class="mx-auto max-w-[1280px] px-6 py-16 lg:py-20">
+        <div class="grid grid-cols-1 overflow-hidden rounded-lg border border-line bg-surface lg:grid-cols-12">
+          <div class="lg:col-span-5 p-8 lg:p-10 border-b lg:border-b-0 lg:border-r border-line bg-canvas/60 flex flex-col justify-between gap-8">
+            <div>
+              <div class="text-xs font-medium text-muted">Workspace Entry</div>
+              <h2 class="mt-2 font-display text-2xl font-bold tracking-tight text-ink">
+                Enter the ArthaPaper Workbench
+              </h2>
+              <p class="mt-3 text-sm leading-relaxed text-muted">
+                Sign in with your Google account or workspace credentials to open your intraday portfolio, custom Python strategies, and live market stream.
+              </p>
+
+              <dl class="mt-8 space-y-4 text-xs border-t border-line pt-6">
+                <div class="flex items-center justify-between gap-4">
+                  <dt class="text-muted">Execution Policy</dt>
+                  <dd class="font-mono font-semibold text-ink">PAPER_TRADING_ONLY=true</dd>
+                </div>
+                <div class="flex items-center justify-between gap-4">
+                  <dt class="text-muted">Vault Encryption</dt>
+                  <dd class="font-mono font-semibold text-ink">
+                    {{ authStatus?.encryption_persistent ? 'AES-256 Persistent' : 'AES-256 Session' }}
+                  </dd>
+                </div>
+                <div class="flex items-center justify-between gap-4">
+                  <dt class="text-muted">Account Provisioning</dt>
+                  <dd class="font-mono font-semibold text-ink">
+                    {{ firstRun ? 'Owner Setup Open' : 'Active Multi-User' }}
+                  </dd>
+                </div>
+              </dl>
+            </div>
+
+            <div class="text-[11px] text-muted leading-relaxed">
+              New accounts start with instant access to deterministic NSE Replay Practice Mode and can link Upstox market data anytime in Integrations.
+            </div>
+          </div>
+
+          <div class="lg:col-span-7 p-8 lg:p-10">
+            <ng-container *ngTemplateOutlet="authFormTpl"></ng-container>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Quiet Institutional Footer -->
+  <footer class="border-t border-line bg-surface">
+    <div class="mx-auto flex max-w-[1280px] flex-col gap-4 px-6 py-8 sm:flex-row sm:items-center sm:justify-between text-xs text-muted">
+      <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
+        <span class="font-display font-semibold text-ink">ArthaPaper</span>
+        <span aria-hidden="true">·</span>
+        <span>Simulated NSE Intraday Paper Trading Workbench (Educational &amp; Research Use Only)</span>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-5">
+        <a href="#platform" class="hover:text-ink transition-colors">Capabilities</a>
+        <a href="#workflow" class="hover:text-ink transition-colors">How It Works</a>
+        <a href="#strategies" class="hover:text-ink transition-colors">Strategies</a>
+        <a href="#architecture" class="hover:text-ink transition-colors">Security</a>
+        <button
+          type="button"
+          (click)="toggleTheme.emit()"
+          class="inline-flex items-center gap-1.5 rounded-md border border-line bg-canvas px-2.5 py-1 text-xs font-medium text-ink hover:bg-subtle transition-colors whitespace-nowrap"
+        >
+          <lucide-icon [img]="dark ? SunIcon : MoonIcon" class="h-3.5 w-3.5" />
+          {{ dark ? 'Light' : 'Dark' }}
+        </button>
+      </div>
+    </div>
+  </footer>
+
+  <!-- On-demand Sign-In Modal -->
+  @if (authModalOpen) {
+    <div
+      class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+      (click)="authModalOpen = false"
+    >
+      <div
+        class="w-full max-w-md rounded-lg border border-line bg-surface p-6 sm:p-7 text-ink shadow-2xl"
+        (click)="$event.stopPropagation()"
+      >
+        <div class="flex items-start justify-between gap-4 pb-4 border-b border-line mb-5">
+          <div>
+            <div class="font-display text-lg font-bold tracking-tight text-ink">
+              ArthaPaper Desk Access
+            </div>
+            <div class="mt-0.5 text-xs text-muted">
+              Strictly simulated paper execution · Zero live broker orders
+            </div>
+          </div>
+          <button
+            type="button"
+            (click)="authModalOpen = false"
+            class="rounded-md p-1 text-muted hover:bg-subtle hover:text-ink transition-colors"
+            aria-label="Close sign in dialog"
+          >
+            <lucide-icon [img]="XIcon" class="h-4 w-4" />
+          </button>
+        </div>
+        <ng-container *ngTemplateOutlet="authFormTpl"></ng-container>
+      </div>
+    </div>
+  }
+</div>
+
+<ng-template #authFormTpl>
+  <div>
+    <div class="flex border border-line rounded-md p-1 bg-canvas">
+      <button
+        type="button"
+        (click)="switchMode('login')"
+        class="flex-1 py-2 text-xs font-semibold rounded transition-colors whitespace-nowrap border"
+        [ngClass]="mode === 'login' ? 'bg-surface text-ink border-line' : 'text-muted hover:text-ink border-transparent'"
+      >
+        Sign In
+      </button>
+      <button
+        type="button"
+        (click)="switchMode('register')"
+        class="flex-1 py-2 text-xs font-semibold rounded transition-colors whitespace-nowrap border"
+        [ngClass]="mode === 'register' ? 'bg-surface text-ink border-line' : 'text-muted hover:text-ink border-transparent'"
+      >
+        {{ firstRun ? 'Create Owner Account' : 'Create Account' }}
+      </button>
+    </div>
+
+    @if (firstRun && mode === 'register') {
+      <div class="mt-4 px-3.5 py-2.5 rounded-md border border-line bg-subtle text-xs text-ink leading-relaxed">
+        First-time setup: choose your own username and password below. The first account becomes Owner and links configured environment secrets.
+      </div>
+    }
+
+    <form (ngSubmit)="submitCredentials()" class="mt-5 space-y-4">
+      <div>
+        <label class="block text-xs font-medium text-ink mb-1.5">Username</label>
+        <input
+          type="text"
+          autocomplete="username"
+          name="username"
+          required
+          [(ngModel)]="username"
+          placeholder="e.g. trader_one"
+          class="w-full px-3.5 py-2.5 rounded-md border border-line bg-canvas text-sm text-ink placeholder:text-muted focus:outline-none focus:border-accent"
+        />
+      </div>
+
+      @if (mode === 'register') {
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label class="block text-xs font-medium text-ink mb-1.5">
+              Display Name <span class="text-muted font-normal">(optional)</span>
+            </label>
+            <input
+              type="text"
+              name="displayName"
+              [(ngModel)]="displayName"
+              placeholder="Your name"
+              class="w-full px-3.5 py-2.5 rounded-md border border-line bg-canvas text-sm text-ink placeholder:text-muted focus:outline-none focus:border-accent"
+            />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-ink mb-1.5">
+              Email <span class="text-muted font-normal">(optional)</span>
+            </label>
+            <input
+              type="email"
+              autocomplete="email"
+              name="email"
+              [(ngModel)]="email"
+              placeholder="you@domain.com"
+              class="w-full px-3.5 py-2.5 rounded-md border border-line bg-canvas text-sm text-ink placeholder:text-muted focus:outline-none focus:border-accent"
+            />
+          </div>
+        </div>
+      }
+
+      <div>
+        <label class="block text-xs font-medium text-ink mb-1.5">Password</label>
+        <input
+          type="password"
+          [attr.autocomplete]="mode === 'register' ? 'new-password' : 'current-password'"
+          name="password"
+          required
+          [(ngModel)]="password"
+          placeholder="At least 8 characters"
+          class="w-full px-3.5 py-2.5 rounded-md border border-line bg-canvas text-sm text-ink placeholder:text-muted focus:outline-none focus:border-accent"
+        />
+      </div>
+
+      @if (mode === 'register') {
+        <div>
+          <label class="block text-xs font-medium text-ink mb-1.5">Confirm Password</label>
+          <input
+            type="password"
+            autocomplete="new-password"
+            name="confirmPassword"
+            required
+            [(ngModel)]="confirmPassword"
+            placeholder="Repeat password"
+            class="w-full px-3.5 py-2.5 rounded-md border border-line bg-canvas text-sm text-ink placeholder:text-muted focus:outline-none focus:border-accent"
+          />
+        </div>
+      }
+
+      @if (error) {
+        <div class="px-3.5 py-2.5 rounded-md border border-loss/40 bg-loss/10 text-xs text-loss">
+          {{ error }}
+        </div>
+      }
+
+      <button
+        type="submit"
+        [disabled]="loading"
+        class="w-full py-2.5 px-4 rounded-md bg-ink hover:opacity-90 text-canvas text-sm font-semibold flex items-center justify-center gap-2 transition-opacity disabled:opacity-60 whitespace-nowrap"
+      >
+        <lucide-icon [img]="mode === 'register' ? UserPlusIcon : ArrowRightIcon" class="h-4 w-4" />
+        {{ loading
+          ? 'Signing in…'
+          : mode === 'register'
+          ? (firstRun ? 'Create Owner Account' : 'Create Account')
+          : 'Sign In to ArthaPaper' }}
+      </button>
+
+      <div class="relative flex items-center py-1">
+        <div class="flex-grow border-t border-line"></div>
+        <span class="mx-3 text-[11px] text-muted">or</span>
+        <div class="flex-grow border-t border-line"></div>
+      </div>
+
+      <button
+        type="button"
+        [disabled]="loading"
+        (click)="signInWithGoogleAccount()"
+        class="w-full py-2.5 px-4 rounded-md border border-line bg-canvas hover:bg-subtle text-ink text-sm font-semibold flex items-center justify-center gap-2 transition-colors disabled:opacity-60 whitespace-nowrap"
+      >
+        Continue with Google
+      </button>
+    </form>
+  </div>
+</ng-template>

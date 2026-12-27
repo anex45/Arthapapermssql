@@ -1,0 +1,498 @@
+@if (!auth.authChecked()) {
+  <div class="min-h-screen bg-canvas text-muted flex items-center justify-center text-sm">
+    Checking workspace status…
+  </div>
+} @else if (!auth.authUser()) {
+  <app-auth-screen
+    [authStatus]="auth.authStatus()"
+    [dark]="auth.darkMode()"
+    (toggleTheme)="auth.toggleTheme()"
+    (authenticated)="handleAuthenticated($event)"
+  />
+} @else {
+  @let user = auth.authUser()!;
+  @let ov = workspace.overview();
+  @let tab = workspace.activeTab();
+
+  <div class="min-h-screen bg-canvas text-ink flex">
+    <!-- Desktop Sidebar -->
+    <aside class="hidden lg:flex w-56 shrink-0 flex-col border-r border-line bg-surface sticky top-0 h-screen">
+      <div class="flex h-12 items-center px-4 border-b border-line">
+        <span class="font-display text-base font-bold tracking-tight text-ink whitespace-nowrap">
+          arthapaper-msssql
+        </span>
+      </div>
+
+      <nav class="flex-1 overflow-y-auto space-y-1 p-2.5">
+        @for (group of navGroups; track group.label) {
+          <div class="space-y-0.5">
+            <div class="px-3 pb-1 pt-3 text-[11px] font-medium text-muted first:pt-1">
+              {{ group.label }}
+            </div>
+            @for (item of group.items; track item.id) {
+              @let active = item.matches.includes(tab);
+              <button
+                type="button"
+                (click)="handleNavigate(item.id)"
+                class="flex w-full items-center gap-2.5 rounded-md border px-3 py-2 text-left text-[13px] font-medium transition-colors whitespace-nowrap"
+                [ngClass]="active ? 'border-line bg-subtle text-ink' : 'border-transparent text-muted hover:bg-subtle/60 hover:text-ink'"
+              >
+                <lucide-icon [img]="item.icon" class="h-4 w-4 shrink-0" [ngClass]="active ? 'text-accent' : ''" />
+                <span class="truncate">{{ item.label }}</span>
+              </button>
+            }
+          </div>
+        }
+      </nav>
+
+      <div class="border-t border-line px-3.5 py-3 text-[11px] text-muted space-y-2.5">
+        <div class="space-y-0.5">
+          <div class="flex items-center gap-1.5 font-mono font-semibold text-ink">
+            <lucide-icon [img]="ActivityIcon" class="h-3.5 w-3.5 text-gain" />
+            Paper Only Desk
+          </div>
+          <div>
+            @if (ov?.live_feed?.active) {
+              Live feed · {{ ov!.live_feed.interval_ms }}ms
+            } @else if (ov?.config?.auto_trader_active) {
+              Auto-trader active
+            } @else {
+              Live orders disabled.
+            }
+          </div>
+        </div>
+
+        <div class="pt-2 border-t border-line/70 flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <div class="font-semibold text-ink truncate">{{ user.display_name }}</div>
+            <div class="text-[10px] font-mono uppercase tracking-wider text-muted">
+              {{ user.role === 'owner' ? 'Owner' : 'User' }}{{ !user.integration_ready ? ' · Setup' : '' }}
+            </div>
+          </div>
+          <button
+            type="button"
+            (click)="handleSignOut()"
+            class="inline-flex items-center gap-1 rounded-md border border-line px-2 py-1 text-[11px] font-medium text-ink hover:bg-subtle shrink-0"
+            title="Sign out"
+          >
+            <lucide-icon [img]="LogOutIcon" class="h-3 w-3" />
+            Out
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Mobile Sidebar Drawer -->
+    @if (mobileMenuOpen) {
+      <div class="fixed inset-0 z-40 flex lg:hidden">
+        <div class="fixed inset-0 bg-black/65" (click)="mobileMenuOpen = false"></div>
+        <aside class="relative z-50 flex w-60 flex-col bg-surface border-r border-line">
+          <div class="flex h-12 items-center justify-between px-4 border-b border-line">
+            <span class="font-display text-base font-bold text-ink">arthapaper-msssql</span>
+            <button
+              type="button"
+              (click)="mobileMenuOpen = false"
+              class="p-1 text-muted hover:text-ink"
+              aria-label="Close navigation"
+            >
+              <lucide-icon [img]="XIcon" class="h-4 w-4" />
+            </button>
+          </div>
+          <nav class="flex-1 overflow-y-auto space-y-1 p-2.5">
+            @for (group of navGroups; track group.label) {
+              <div class="space-y-0.5">
+                <div class="px-3 pb-1 pt-3 text-[11px] font-medium text-muted first:pt-1">
+                  {{ group.label }}
+                </div>
+                @for (item of group.items; track item.id) {
+                  @let active = item.matches.includes(tab);
+                  <button
+                    type="button"
+                    (click)="handleNavigate(item.id)"
+                    class="flex w-full items-center gap-2.5 rounded-md border px-3 py-2 text-left text-[13px] font-medium transition-colors whitespace-nowrap"
+                    [ngClass]="active ? 'border-line bg-subtle text-ink' : 'border-transparent text-muted hover:bg-subtle/60 hover:text-ink'"
+                  >
+                    <lucide-icon [img]="item.icon" class="h-4 w-4 shrink-0" [ngClass]="active ? 'text-accent' : ''" />
+                    <span class="truncate">{{ item.label }}</span>
+                  </button>
+                }
+              </div>
+            }
+          </nav>
+          <div class="border-t border-line px-3.5 py-3 flex items-center justify-between gap-2 text-[11px]">
+            <div class="min-w-0">
+              <div class="font-semibold text-ink truncate">{{ user.display_name }}</div>
+              <div class="text-[10px] font-mono uppercase tracking-wider text-muted">
+                {{ user.role === 'owner' ? 'Owner' : 'User' }}
+              </div>
+            </div>
+            <button
+              type="button"
+              (click)="handleSignOut()"
+              class="inline-flex items-center gap-1 rounded-md border border-line px-2 py-1 text-[11px] font-medium text-ink hover:bg-subtle shrink-0"
+            >
+              <lucide-icon [img]="LogOutIcon" class="h-3 w-3" />
+              Out
+            </button>
+          </div>
+        </aside>
+      </div>
+    }
+
+    <!-- Main Content Area -->
+    <div class="flex min-w-0 flex-1 flex-col">
+      <header class="sticky top-0 z-30 flex h-12 items-center justify-between gap-4 border-b border-line bg-surface/95 px-4 backdrop-blur lg:px-5">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <button
+            type="button"
+            (click)="mobileMenuOpen = true"
+            class="rounded-md p-1.5 text-muted hover:bg-subtle hover:text-ink lg:hidden"
+            aria-label="Open menu"
+          >
+            <lucide-icon [img]="MenuIcon" class="h-4 w-4" />
+          </button>
+          <div class="truncate text-[13px] font-medium text-muted">
+            ArthaPaper <span class="mx-1.5 text-line">/</span>
+            <span class="text-ink font-semibold">{{ activePaletteItem.label }}</span>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            (click)="handleNavigate('risk')"
+            class="inline-flex items-center gap-1.5 rounded-md border border-line bg-canvas px-2.5 py-1 text-xs font-medium text-ink hover:bg-subtle transition-colors whitespace-nowrap shrink-0"
+            title="Paper trading is hard-locked ON (zero live broker orders). Click to view Risk & Guardrails."
+          >
+            <lucide-icon [img]="ShieldCheckIcon" class="h-3.5 w-3.5 shrink-0 text-gain" />
+            <span class="hidden sm:inline">Paper Trading: ON</span>
+            <span class="sm:hidden">Paper: ON</span>
+          </button>
+
+          @let hasToken = !!ov?.upstox?.has_token;
+          @let expired = !!ov?.upstox?.token_expired;
+          @let connected = hasToken && !expired;
+          <button
+            type="button"
+            (click)="handleNavigate('integrations')"
+            class="inline-flex items-center gap-1.5 rounded-md border border-line bg-canvas px-2.5 py-1 text-xs font-medium text-ink hover:bg-subtle transition-colors whitespace-nowrap shrink-0"
+            [title]="
+              connected
+                ? 'Connected to Upstox market feed — click to manage Integrations'
+                : hasToken && expired
+                ? 'Upstox token expired — click to reconnect in Integrations'
+                : 'Market feed unconnected — click to configure Integrations'
+            "
+          >
+            <lucide-icon
+              [img]="ActivityIcon"
+              class="h-3.5 w-3.5 shrink-0"
+              [ngClass]="connected ? 'text-gain' : 'text-warn'"
+            />
+            <span>
+              {{ connected ? 'Market: Connected' : (hasToken && expired ? 'Market: Reconnect' : 'Market: Replay') }}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            (click)="paletteOpen = true"
+            class="inline-flex items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 py-1 text-xs font-medium text-muted hover:bg-subtle hover:text-ink transition-colors whitespace-nowrap shrink-0"
+            aria-label="Open quick command palette"
+          >
+            <lucide-icon [img]="SearchIcon" class="h-3.5 w-3.5" />
+            <span class="hidden md:inline">Jump</span>
+            <kbd class="hidden md:inline rounded border border-line bg-subtle px-1 py-0.5 font-mono text-[10px] leading-none text-muted">
+              Ctrl K
+            </kbd>
+          </button>
+
+          <button
+            type="button"
+            (click)="workspace.fetchOverview()"
+            class="inline-flex items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 py-1 text-xs font-medium text-ink hover:bg-subtle transition-colors whitespace-nowrap shrink-0"
+            aria-label="Refresh workspace"
+          >
+            <lucide-icon [img]="RefreshCwIcon" class="h-3.5 w-3.5" />
+            <span class="hidden sm:inline">Refresh</span>
+          </button>
+
+          <button
+            type="button"
+            (click)="auth.toggleTheme()"
+            class="inline-flex items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 py-1 text-xs font-medium text-ink hover:bg-subtle transition-colors whitespace-nowrap shrink-0"
+            aria-label="Toggle color theme"
+          >
+            <lucide-icon [img]="auth.darkMode() ? SunIcon : MoonIcon" class="h-3.5 w-3.5" />
+            <span class="hidden sm:inline">{{ auth.darkMode() ? 'Light' : 'Dark' }}</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Clickable Tracked NSE Market Strip -->
+      @if (ov) {
+        <div class="flex items-center gap-4 overflow-x-auto border-b border-line bg-surface/60 px-4 py-1.5 lg:px-5 text-[11px] font-mono tabular-nums">
+          <span class="text-muted shrink-0 font-sans">
+            {{ ov.replay.data_source === 'upstox_live' ? 'Live:' : 'Replay:' }}
+          </span>
+          @for (u of tickerUniverse; track u.symbol) {
+            @let chg = u.change_pct ?? 0;
+            <button
+              type="button"
+              (click)="handleNavigate('terminal', u.symbol)"
+              class="flex items-center gap-1.5 whitespace-nowrap shrink-0 hover:text-accent transition-colors"
+            >
+              <span class="font-semibold text-ink">{{ u.symbol }}</span>
+              <span class="text-muted">{{ u.ltp.toFixed(1) }}</span>
+              <span [ngClass]="chg >= 0 ? 'text-gain' : 'text-loss'">
+                {{ chg >= 0 ? '+' : '' }}{{ chg.toFixed(2) }}%
+              </span>
+            </button>
+          }
+        </div>
+      }
+
+      <main class="flex-1 p-4 lg:p-5 max-w-[1440px] w-full mx-auto">
+        @if (workspace.error(); as errMsg) {
+          <div class="mb-4 rounded-md border border-loss/40 bg-loss/10 px-4 py-3 text-xs text-loss">
+            Failed to reach ArthaPaper server: {{ errMsg }}
+          </div>
+        }
+
+        @if (!user.integration_ready && tab !== 'integrations') {
+          <app-integration-gate-banner
+            [user]="user"
+            [unlocking]="unlockingReplay"
+            (configure)="handleNavigate('integrations')"
+            (unlockReplay)="handleUnlockReplay()"
+          />
+        } @else if (!ov) {
+          <div class="flex h-64 items-center justify-center rounded-lg border border-line bg-surface text-sm text-muted">
+            Loading ArthaPaper desk…
+          </div>
+        } @else {
+          @if (!user.integration_ready && tab === 'integrations') {
+            <div class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-subtle px-4 py-3 text-xs">
+              <div class="flex items-center gap-2 text-ink">
+                <lucide-icon [img]="KeyRoundIcon" class="h-4 w-4 shrink-0 text-accent" />
+                <span>
+                  Save your Upstox credentials below (encrypted in DB) or unlock Replay Practice Mode to access the full desk.
+                </span>
+              </div>
+              <button
+                type="button"
+                [disabled]="unlockingReplay"
+                (click)="handleUnlockReplay()"
+                class="rounded-md bg-ink px-3 py-1.5 font-semibold text-canvas hover:opacity-90 disabled:opacity-60"
+              >
+                {{ unlockingReplay ? 'Unlocking…' : 'Use Replay Mode' }}
+              </button>
+            </div>
+          }
+
+          @if (tab === 'overview') {
+            <app-overview-view
+              [overview]="ov"
+              (navigate)="onNavEvent($event)"
+              (refresh)="workspace.fetchOverview()"
+              (toast)="onToastEvent($event)"
+            />
+          }
+
+          @if (tab === 'goal_trader') {
+            <app-auto-trader-hub-view
+              [overview]="ov"
+              (navigate)="onNavEvent($event)"
+              (refresh)="workspace.fetchOverview()"
+              (toast)="onToastEvent($event)"
+            />
+          }
+
+          @if (tab === 'terminal') {
+            <app-terminal-view
+              [overview]="ov"
+              [initialSymbol]="workspace.selectedSymbol()"
+              (refresh)="workspace.fetchOverview()"
+              (toast)="onToastEvent($event)"
+            />
+          }
+
+          @if (inPositionsHub) {
+            <div>
+              <app-sub-tab-bar
+                [active]="tab"
+                [tabs]="positionsSubTabs"
+                (tabChange)="handleNavigate($event)"
+              />
+              @if (tab === 'journal') {
+                <app-journal-view
+                  [refreshToken]="workspace.refreshToken()"
+                  (refreshGlobal)="workspace.fetchOverview()"
+                  (squareOffAllRequest)="confirmState = 'squareoff'"
+                  (toast)="onToastEvent($event)"
+                />
+              }
+              @if (tab === 'strategy_pnl') {
+                <app-strategy-performance-view
+                  [refreshToken]="workspace.refreshToken()"
+                  (navigate)="onNavEvent($event)"
+                  (toast)="onToastEvent($event)"
+                />
+              }
+              @if (tab === 'alerts') {
+                <app-alerts-view
+                  [overview]="ov"
+                  (refresh)="workspace.fetchOverview()"
+                  (toast)="onToastEvent($event)"
+                />
+              }
+              @if (tab === 'watchlists') {
+                <app-watchlists-view
+                  [overview]="ov"
+                  (navigate)="onNavEvent($event)"
+                  (toast)="onToastEvent($event)"
+                />
+              }
+            </div>
+          }
+
+          @if (inLabHub) {
+            <div>
+              <app-sub-tab-bar
+                [active]="tab"
+                [tabs]="labSubTabs"
+                (tabChange)="handleNavigate($event)"
+              />
+              @if (tab === 'strategy_lab') {
+                <app-strategy-lab-view [overview]="ov" (toast)="onToastEvent($event)" />
+              }
+              @if (tab === 'custom_scripts') {
+                <app-custom-strategies-view [overview]="ov" (toast)="onToastEvent($event)" />
+              }
+              @if (tab === 'portfolio') {
+                <app-portfolio-view [overview]="ov" (toast)="onToastEvent($event)" />
+              }
+              @if (tab === 'fees') {
+                <app-fee-calculator-view />
+              }
+            </div>
+          }
+
+          @if (inLearnHub) {
+            <div>
+              <app-sub-tab-bar
+                [active]="tab"
+                [tabs]="learnSubTabs"
+                (tabChange)="handleNavigate($event)"
+              />
+              @if (tab === 'coach') {
+                <app-coach-arena-view
+                  [overview]="ov"
+                  (navigate)="onNavEvent($event)"
+                  (toast)="onToastEvent($event)"
+                />
+              }
+              @if (tab === 'playbook') {
+                <app-playbook-view [overview]="ov" (toast)="onToastEvent($event)" />
+              }
+              @if (tab === 'challenges') {
+                <app-challenges-view
+                  [overview]="ov"
+                  (navigate)="handleNavigate($event)"
+                  (toast)="onToastEvent($event)"
+                />
+              }
+              @if (tab === 'workflow') {
+                <div class="space-y-4">
+                  <section class="rounded-lg border border-line bg-surface p-5">
+                    <h1 class="font-display text-lg font-semibold tracking-tight text-ink">
+                      End-to-End ArthaPaper User Guide
+                    </h1>
+                    <p class="mt-1 text-xs text-muted">
+                      Step-by-step guide from sign-in and custom profit goals to writing Python strategies, running Auto-Trade, and auditing Strategy × Stock P&amp;L.
+                    </p>
+                  </section>
+                  <app-workflow-guide
+                    actionPrefix="Open"
+                    (stepAction)="handleNavigate($event)"
+                  />
+                </div>
+              }
+            </div>
+          }
+
+          @if (inRiskHub) {
+            <div>
+              <app-sub-tab-bar
+                [active]="tab"
+                [tabs]="riskSubTabs"
+                (tabChange)="handleNavigate($event)"
+              />
+              @if (tab === 'risk') {
+                <app-risk-rules-view
+                  [overview]="ov"
+                  (refresh)="workspace.fetchOverview()"
+                  (killSwitchTrigger)="confirmState = 'killswitch'"
+                  (toast)="onToastEvent($event)"
+                />
+              }
+              @if (tab === 'reports') {
+                <app-reports-view />
+              }
+            </div>
+          }
+
+          @if (tab === 'integrations') {
+            <app-integrations-view
+              [dbPath]="ov.db_path"
+              [authUser]="user"
+              (userRefresh)="auth.refreshAuthMe()"
+              (refresh)="workspace.fetchOverview()"
+              (toast)="onToastEvent($event)"
+            />
+          }
+        }
+      </main>
+    </div>
+
+    <!-- Toast Notification -->
+    @if (workspace.toast(); as t) {
+      <div
+        class="fixed bottom-4 right-4 z-50 max-w-sm rounded-md border px-4 py-2.5 text-xs font-medium shadow-lg"
+        [ngClass]="t.isError ? 'border-loss/50 bg-surface text-loss' : 'border-line bg-ink text-canvas'"
+      >
+        {{ t.msg }}
+      </div>
+    }
+
+    <!-- Confirmation Drawers -->
+    <app-confirm-drawer
+      [open]="confirmState === 'squareoff'"
+      title="Square off all open paper positions?"
+      description="Every open simulated position will exit immediately at the latest price with NSE intraday charges and slippage applied."
+      confirmLabel="Square Off All"
+      (confirmed)="handleSquareOffAll()"
+      (cancelled)="confirmState = 'none'"
+    />
+    <app-confirm-drawer
+      [open]="confirmState === 'killswitch'"
+      title="Trigger Emergency Kill Switch?"
+      description="This will close all open paper positions, pause the Auto-Trader, stop live polling, send a Telegram alert, and lock new entries until you reset it in Risk Rules."
+      confirmLabel="Engage Kill Switch"
+      (confirmed)="handleKillSwitch()"
+      (cancelled)="confirmState = 'none'"
+    />
+    <app-command-palette
+      [open]="paletteOpen"
+      [navItems]="paletteItems"
+      [universe]="ov?.universe || []"
+      [darkMode]="auth.darkMode()"
+      (closed)="paletteOpen = false"
+      (navigateTo)="onNavEvent($event)"
+      (toggleTheme)="auth.toggleTheme()"
+      (stepReplay)="handleStepReplay()"
+      (squareOffAll)="confirmState = 'squareoff'"
+      (killSwitch)="confirmState = 'killswitch'"
+    />
+  </div>
+}

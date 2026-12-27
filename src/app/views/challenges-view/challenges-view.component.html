@@ -1,0 +1,66 @@
+<div class="space-y-5">
+  <section class="rounded-lg border border-line bg-surface p-5">
+    <div class="flex flex-wrap items-center justify-between gap-4">
+      <div class="flex items-start gap-3">
+        <lucide-icon [img]="TrophyIcon" class="mt-0.5 h-5 w-5 text-warn shrink-0" />
+        <div>
+          <h2 class="font-display text-lg font-bold text-ink">Practice Challenges &amp; Mastery Track</h2>
+          <p class="mt-0.5 text-xs text-muted">
+            Every milestone below is evaluated automatically from your real PostgreSQL paper trades, replay sessions, alerts, and Monte Carlo runs.
+          </p>
+        </div>
+      </div>
+      @if (data; as d) {
+        <div class="text-right font-mono tabular-nums">
+          <div class="text-[11px] font-sans text-muted">Completed</div>
+          <div class="text-2xl font-bold text-ink">{{ d.completed_count }} / {{ d.total_count }}</div>
+        </div>
+      }
+    </div>
+    @if (data; as d) {
+      <div class="mt-4 h-2 w-full overflow-hidden rounded-full bg-subtle">
+        <div class="h-full bg-gain transition-all duration-300" [style.width.%]="d.completion_pct"></div>
+      </div>
+    }
+  </section>
+
+  <section class="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+    @for (c of data?.challenges || []; track c.id) {
+      <div
+        class="flex flex-col justify-between rounded-lg border bg-surface p-5"
+        [ngClass]="c.completed ? 'border-emerald-500/60' : 'border-line'"
+      >
+        <div>
+          <div class="flex items-center justify-between text-[11px] text-muted">
+            <span class="font-medium">{{ c.tier }}</span>
+            @if (c.completed) {
+              <span class="inline-flex items-center gap-1 font-semibold text-gain">
+                <lucide-icon [img]="CheckCircle2Icon" class="h-3.5 w-3.5" />
+                Completed
+              </span>
+            } @else {
+              <span class="inline-flex items-center gap-1 text-muted">
+                <lucide-icon [img]="CircleIcon" class="h-3.5 w-3.5" />
+                In Progress
+              </span>
+            }
+          </div>
+          <h3 class="mt-2 font-display text-base font-semibold text-ink">{{ c.title }}</h3>
+          <p class="mt-1.5 text-xs leading-relaxed text-muted">{{ c.description }}</p>
+        </div>
+
+        <div class="mt-4 flex items-center justify-between border-t border-line pt-3 text-xs">
+          <span class="font-mono text-[11px] text-muted">{{ c.progress }}</span>
+          <button
+            type="button"
+            (click)="navigate.emit(c.action_tab)"
+            class="inline-flex items-center gap-1 font-medium text-accent hover:underline whitespace-nowrap shrink-0"
+          >
+            {{ c.action_label }}
+            <lucide-icon [img]="ArrowRightIcon" class="h-3 w-3" />
+          </button>
+        </div>
+      </div>
+    }
+  </section>
+</div>

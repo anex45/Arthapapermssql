@@ -1,0 +1,147 @@
+import { getUserIntegrationsMasked, type PublicAuthUser } from '../auth.ts';
+import { tradingDal } from '../dal/trading.dal.ts';
+import { broadcast, getTodayNetStats, refreshLiveUpstoxMarketData } from '../paperEngine.ts';
+import {
+  getTelegramStatus,
+  sendTelegramAlert,
+  startTelegramPolling,
+  stopTelegramPolling,
+  testSimulateTelegramCommand,
+  updateTelegramConfig,
+} from '../telegramService.ts';
+import {
+  acceptNotifierWebhookToken,
+  authorizeUpstoxWsFeedV3,
+  createOAuthLoginUrl,
+  exchangeUpstoxAuthCode,
+  getUpstoxStatus,
+  requestUpstoxAccessTokenV3,
+  updateUpstoxRuntimeConfig,
+  verifyUpstoxTokenHealth,
+} from '../upstoxService.ts';
+import { TradeMode, UserRole } from '../../shared/enums.ts';
+
+export class IntegrationsBll {
+  async authorizeWsV3() {
+    return authorizeUpstoxWsFeedV3();
+  }
+
+  async getUpstoxStatusForUser(u: PublicAuthUser) {
+    if (u.role === UserRole.OWNER) {
+      return getUpstoxStatus();
+    }
+    const integ = await getUserIntegrationsMasked(u.id, u.role, u.replay_unlocked);
+    return {
+      paper_trading_only: true,
+      has_token: integ.has_upstox_token,
+      token_masked: integ.upstox_token_masked,
+      has_api_key: integ.has_upstox_api_key,
+      has_api_secret: integ.has_upstox_api_secret,
+      redirect_uri: integ.upstox_redirect_uri,
+      notifier_webhook_url: '/api/upstox/notifier',
+      user_id: integ.upstox_user_id,
+      token_exp: integ.upstox_token_exp,
+      token_expired: integ.upstox_token_expired,
+      remaining_minutes: 0,
+      last_status: integ.has_upstox_token ? 'saved_encrypted' : 'not_configured',
+      last_checked: integ.updated_at,
+    };
+  }
+
+  async updateUpstoxConfig(payload: {
+    access_token?: string;
+    api_key?: string;
+    api_secret?: string;
+    redirect_uri?: string;
+  }) {
+    return updateUpstoxRuntimeConfig(payload);
+  }
+
+  async verifyUpstoxToken() {
+    return verifyUpstoxTokenHealth();
+  }
+
+  async getUpstoxOAuthUrl(redirectUri?: string) {
+    return createOAuthLoginUrl(redirectUri);
+  }
+
+  async exchangeUpstoxCode(userId: number, code: string, state?: string, redirectUri?: string) {
+    if (!code) throw new Error('Authorization code is required.');
+    const status = await exchangeUpstoxAuthCode(code, state, redirectUri);
+    await tradingDal.insertDecision('UPSTOX_TOKEN', '', null, 'Generated fresh Upstox access token via OAuth v2 code exchange.', TradeMode.LIVE, userId);
+    return status;
+  }
+
+  async handleUpstoxCallback(code: string, state: string) {
+    await exchangeUpstoxAuthCode(code, state);
+    await tradingDal.insertDecision(
+      'UPSTOX_TOKEN',
+      '',
+      null,
+      'Completed Upstox OAuth v2 redirect callback and stored fresh token in server memory.',
+      TradeMode.LIVE
+    );
+  }
+
+  async requestUpstoxV3Token(userId: number) {
+    const result = await requestUpstoxAccessTokenV3();
+    await tradingDal.insertDecision(
+      'UPSTOX_V3_REQ',
+      '',
+      null,
+      'Sent Upstox v3 Access Token approval request to user mobile/WhatsApp.',
+      TradeMode.LIVE,
+      userId
+    );
+    return result;
+  }
+
+  async handleUpstoxNotifierWebhook(body: Record<string, unknown>) {
+    const accepted = await acceptNotifierWebhookToken(body);
+    if (accepted) {
+      await tradingDal.insertDecision('UPSTOX_TOKEN', '', null, 'Received fresh Upstox access token via v3 Notifier Webhook.', TradeMode.LIVE);
+      void sendTelegramAlert('Upstox daily access token refreshed automatically via v3 Notifier Webhook.', 'TOKEN_REFRESH');
+      broadcast('upstox_updated', await getUpstoxStatus());
+    }
+    return { status: 'success', accepted };
+  }
+
+  async syncLiveUpstoxMarket(userId: number) {
+    return refreshLiveUpstoxMarketData(userId);
+  }
+
+  async getTelegramStatusForUser(u: PublicAuthUser) {
+    if (u.role !== UserRole.OWNER) {
+      return {
+        configured: false,
+        has_bot_token: false,
+        bot_token_masked: '',
+        chat_id_masked: '',
+        polling_active: false,
+        last_update_id: 0,
+        logs: [],
+      };
+    }
+    return getTelegramStatus();
+  }
+
+  async updateTelegram(botToken?: string, chatId?: string) {
+    return updateTelegramConfig(botToken, chatId);
+  }
+
+  async sendTelegramTest(userId: number) {
+    const [stats, cfg] = await Promise.all([getTodayNetStats(userId), tradingDal.getRiskConfig(userId)]);
+    const msg = `ArthaPaper Connected · PAPER_TRADING_ONLY=true · Goal: ₹${cfg.daily_profit_goal} · Today Net: ₹${stats.realized_net.toFixed(2)}`;
+    return sendTelegramAlert(msg, 'TEST_PING');
+  }
+
+  async setTelegramPolling(enable: boolean) {
+    return enable ? startTelegramPolling() : stopTelegramPolling();
+  }
+
+  async simulateTelegramCommand(commandText: string) {
+    return testSimulateTelegramCommand(commandText);
+  }
+}
+
+export const integrationsBll = new IntegrationsBll();

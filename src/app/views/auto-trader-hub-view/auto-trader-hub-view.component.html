@@ -1,0 +1,646 @@
+<div class="space-y-4">
+  @let config = overview.config;
+  @let stats = overview.stats;
+  @let universe = overview.universe;
+  @let liveFeed = overview.live_feed;
+  @let upstox = overview.upstox;
+
+  <app-sub-tab-bar
+    [tabs]="subTabOptions"
+    [active]="subTab"
+    (tabChange)="onSubTabChange($event)"
+  />
+
+  @if (subTab === 'auto') {
+    <div class="space-y-5">
+      <section class="rounded-lg border border-line bg-surface p-5 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 class="font-display text-lg font-semibold tracking-tight text-ink">
+              Dedicated Paper Auto-Trader
+            </h1>
+            <p class="text-xs text-muted">
+              Strictly simulated execution in PostgreSQL (PAPER_TRADING_ONLY=true) · Pulls real Upstox prices when connected or runs on replay bars.
+            </p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 text-xs font-mono">
+            <span class="inline-flex items-center gap-1.5 rounded border border-line bg-canvas px-2 py-0.5 text-[11px] font-medium text-ink">
+              <lucide-icon [img]="LockIcon" class="h-3 w-3 text-gain" />
+              Paper Trading: ON
+            </span>
+            <span class="font-semibold" [ngClass]="config.auto_trader_active ? 'text-gain' : 'text-muted'">
+              {{ config.auto_trader_active ? 'AUTO-TRADER RUNNING' : 'AUTO-TRADER STOPPED' }}
+            </span>
+            <span class="text-line">·</span>
+            <span class="text-muted">
+              {{ config.auto_data_mode === 'live_upstox_paper' ? 'Live Quotes (Paper)' : 'Replay Test (Paper)' }}
+            </span>
+            <span class="text-line">·</span>
+            <span class="text-ink">{{ activeStrategyBadge }}</span>
+          </div>
+        </div>
+
+        @if (overview.mode_stats; as ms) {
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 border-t border-line pt-3">
+            <div
+              class="rounded-md border p-3 text-xs font-mono tabular-nums"
+              [ngClass]="config.auto_data_mode === 'replay_paper' ? 'border-accent bg-accent/5' : 'border-line bg-canvas/60'"
+            >
+              <div class="flex items-center justify-between font-sans mb-1.5">
+                <span class="font-semibold text-ink">Replay Test Summary (Paper)</span>
+                <span class="text-[10px] text-muted">{{ config.auto_data_mode === 'replay_paper' ? 'Active Feed' : 'Standby' }}</span>
+              </div>
+              <div class="flex items-baseline justify-between gap-2">
+                <span class="text-sm font-semibold" [ngClass]="ms.replay.realized_net >= 0 ? 'text-gain' : 'text-loss'">
+                  {{ ms.replay.realized_net | inr }}
+                </span>
+                <span class="text-[11px] text-muted">
+                  {{ ms.replay.closed_trades }} closed · {{ ms.replay.open_positions }} open · {{ ms.replay.win_rate }}% win
+                </span>
+              </div>
+            </div>
+
+            <div
+              class="rounded-md border p-3 text-xs font-mono tabular-nums"
+              [ngClass]="config.auto_data_mode === 'live_upstox_paper' ? 'border-accent bg-accent/5' : 'border-line bg-canvas/60'"
+            >
+              <div class="flex items-center justify-between font-sans mb-1.5">
+                <span class="font-semibold text-ink">Live Upstox Data Summary (Paper)</span>
+                <span class="text-[10px] text-muted">{{ config.auto_data_mode === 'live_upstox_paper' ? 'Active Feed' : 'Standby' }}</span>
+              </div>
+              <div class="flex items-baseline justify-between gap-2">
+                <span class="text-sm font-semibold" [ngClass]="ms.live.realized_net >= 0 ? 'text-gain' : 'text-loss'">
+                  {{ ms.live.realized_net | inr }}
+                </span>
+                <span class="text-[11px] text-muted">
+                  {{ ms.live.closed_trades }} closed · {{ ms.live.open_positions }} open · {{ ms.live.win_rate }}% win
+                </span>
+              </div>
+            </div>
+          </div>
+        }
+
+        <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6 border-t border-line pt-4 font-mono tabular-nums">
+          <div>
+            <div class="font-sans text-[11px] text-muted">Today MTM Net</div>
+            <div class="text-base font-semibold" [ngClass]="stats.total_mtm >= 0 ? 'text-gain' : 'text-loss'">
+              {{ stats.total_mtm | inr }}
+            </div>
+          </div>
+          <div>
+            <div class="font-sans text-[11px] text-muted">Realized Net</div>
+            <div class="text-base font-semibold" [ngClass]="stats.realized_net >= 0 ? 'text-gain' : 'text-loss'">
+              {{ stats.realized_net | inr }}
+            </div>
+          </div>
+          <div>
+            <div class="font-sans text-[11px] text-muted">Unrealized Net</div>
+            <div class="text-base font-semibold" [ngClass]="stats.unrealized_net >= 0 ? 'text-gain' : 'text-loss'">
+              {{ stats.unrealized_net | inr }}
+            </div>
+          </div>
+          <div>
+            <div class="font-sans text-[11px] text-muted">Charges &amp; Slip</div>
+            <div class="text-base font-semibold text-ink">{{ stats.total_charges | inr }}</div>
+          </div>
+          <div>
+            <div class="font-sans text-[11px] text-muted">Win Rate</div>
+            <div class="text-base font-semibold text-ink">
+              {{ stats.win_rate }}% ({{ stats.win_count }}/{{ stats.closed_trades_count }})
+            </div>
+          </div>
+          <div>
+            <div class="font-sans text-[11px] text-muted">Open Positions</div>
+            <div class="text-base font-semibold text-ink">
+              {{ stats.open_positions_count }} / {{ config.max_open_positions }}
+            </div>
+          </div>
+        </div>
+
+        <div class="space-y-1">
+          <div class="flex justify-between text-[11px] text-muted">
+            <span>Daily Net Profit Goal Progress ({{ stats.total_mtm | inr }} / {{ goalNum | inr:0 }})</span>
+            <span class="font-mono tabular-nums">{{ goalPct }}%</span>
+          </div>
+          <div class="h-1.5 w-full overflow-hidden rounded-full bg-subtle">
+            <div
+              class="h-full transition-all"
+              [ngClass]="stats.total_mtm >= goalNum ? 'bg-gain' : 'bg-accent'"
+              [style.width.%]="goalPct"
+            ></div>
+          </div>
+        </div>
+      </section>
+
+      <div class="grid grid-cols-1 gap-5 lg:grid-cols-12">
+        <!-- Left 7 cols -->
+        <section class="lg:col-span-7 rounded-lg border border-line bg-surface p-5 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="font-display text-sm font-semibold text-ink">
+                1. Select Number of Stocks &amp; Dropdown Picks
+              </h2>
+              <p class="text-xs text-muted">
+                Choose how many stocks to track first, then pick each stock from the NSE dropdown list.
+              </p>
+            </div>
+            <button
+              type="button"
+              (click)="saveTracked()"
+              class="rounded-md border border-line bg-canvas px-2.5 py-1 text-xs font-medium text-ink hover:bg-subtle whitespace-nowrap"
+            >
+              Save List
+            </button>
+          </div>
+
+          <div class="flex flex-wrap items-end gap-3">
+            <div class="w-32">
+              <label class="mb-1 block text-xs font-medium text-ink">No. of Stocks</label>
+              <input
+                type="number"
+                min="1"
+                max="10"
+                [ngModel]="stockCount"
+                (ngModelChange)="onStockCountChange($event)"
+                class="w-full rounded-md border border-line bg-canvas px-3 py-2 text-sm font-mono tabular-nums text-ink focus:border-accent focus:outline-none"
+              />
+            </div>
+            <div class="flex flex-wrap gap-1.5 pb-1">
+              <button type="button" (click)="applyPreset(['RELIANCE', 'HDFCBANK', 'ICICIBANK'])" class="rounded-md border border-line bg-canvas px-2.5 py-1 text-[11px] text-muted hover:text-ink">
+                Top 3 Leaders
+              </button>
+              <button type="button" (click)="applyPreset(['HDFCBANK', 'ICICIBANK', 'SBIN', 'KOTAKBANK'])" class="rounded-md border border-line bg-canvas px-2.5 py-1 text-[11px] text-muted hover:text-ink">
+                Banking 4
+              </button>
+              <button type="button" (click)="applyPreset(['INFY', 'TCS', 'ITC', 'HINDUNILVR'])" class="rounded-md border border-line bg-canvas px-2.5 py-1 text-[11px] text-muted hover:text-ink">
+                IT &amp; Defensive 4
+              </button>
+              <button type="button" (click)="applyPreset(['TATAMOTORS', 'BAJFINANCE', 'SBIN', 'WIPRO', 'LT'])" class="rounded-md border border-line bg-canvas px-2.5 py-1 text-[11px] text-muted hover:text-ink">
+                High-Beta 5
+              </button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            @for (sym of normalizedSlots; track $index; let idx = $index) {
+              @let meta = slotMeta(sym);
+              @let chg = meta?.change_pct ?? 0;
+              <div class="rounded-md border border-line bg-canvas p-2.5">
+                <div class="mb-1 flex items-center justify-between text-[11px] text-muted">
+                  <span>Stock #{{ idx + 1 }}</span>
+                  @if (meta) {
+                    <span class="font-mono tabular-nums">
+                      {{ meta.ltp | inr }}
+                      <span [ngClass]="chg >= 0 ? 'text-gain' : 'text-loss'">
+                        {{ chg >= 0 ? '+' : '' }}{{ chg.toFixed(2) }}%
+                      </span>
+                    </span>
+                  }
+                </div>
+                <select
+                  [ngModel]="sym"
+                  (ngModelChange)="onSlotChange(idx, $event)"
+                  class="w-full rounded border border-line bg-surface px-2.5 py-1.5 text-xs font-medium text-ink focus:border-accent focus:outline-none"
+                >
+                  @for (u of universe; track u.symbol) {
+                    <option [value]="u.symbol" [disabled]="isSymbolUsedElsewhere(u.symbol, idx)">
+                      {{ u.symbol }} — {{ u.name }} ({{ u.sector }})
+                    </option>
+                  }
+                </select>
+              </div>
+            }
+          </div>
+        </section>
+
+        <!-- Right 5 cols -->
+        <section class="lg:col-span-5 rounded-lg border border-line bg-surface p-5 space-y-4">
+          <div>
+            <h2 class="font-display text-sm font-semibold text-ink">
+              2. Capital, Exit Rule &amp; Execution Mode
+            </h2>
+            <p class="text-xs text-muted">
+              Configure your profit goal and decide how simulated orders are driven.
+            </p>
+          </div>
+
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="mb-1 block text-xs text-muted">Capital per Stock (₹)</label>
+              <input
+                type="number"
+                min="500"
+                [(ngModel)]="capital"
+                class="w-full rounded-md border border-line bg-canvas px-3 py-1.5 text-sm font-mono tabular-nums text-ink focus:border-accent focus:outline-none"
+              />
+            </div>
+            <div>
+              <label class="mb-1 block text-xs text-muted">Daily Net Goal (₹)</label>
+              <input
+                type="number"
+                min="1"
+                [(ngModel)]="dailyGoal"
+                class="w-full rounded-md border border-line bg-canvas px-3 py-1.5 text-sm font-mono tabular-nums text-ink focus:border-accent focus:outline-none"
+              />
+            </div>
+            <div>
+              <label class="mb-1 block text-xs text-muted">Risk Tier</label>
+              <select
+                [(ngModel)]="riskTier"
+                class="w-full rounded-md border border-line bg-canvas px-2.5 py-1.5 text-xs text-ink focus:border-accent focus:outline-none"
+              >
+                <option value="conservative">Conservative</option>
+                <option value="balanced">Balanced</option>
+                <option value="aggressive">Aggressive</option>
+              </select>
+            </div>
+            <div>
+              <label class="mb-1 block text-xs text-muted">MIS Leverage</label>
+              <select
+                [(ngModel)]="leverage"
+                class="w-full rounded-md border border-line bg-canvas px-2.5 py-1.5 text-xs font-mono text-ink focus:border-accent focus:outline-none"
+              >
+                @for (lev of [1, 2, 3, 4, 5]; track lev) {
+                  <option [ngValue]="lev">{{ lev }}x Intraday</option>
+                }
+              </select>
+            </div>
+          </div>
+
+          <div class="space-y-2.5 border-t border-line pt-3">
+            <div class="flex items-center justify-between gap-2">
+              <div class="text-xs font-medium text-ink">Strategy Engine Selection</div>
+              <button
+                type="button"
+                (click)="navigate.emit({ tab: 'custom_scripts' })"
+                class="text-[11px] font-medium text-accent hover:underline whitespace-nowrap"
+              >
+                Open Python Studio
+              </button>
+            </div>
+
+            <div class="grid grid-cols-3 gap-1.5 rounded-md border border-line bg-canvas p-1 text-[11px]">
+              <button
+                type="button"
+                (click)="strategySource = 'builtin_confluence'"
+                class="rounded px-2 py-1.5 font-medium transition-colors"
+                [ngClass]="strategySource === 'builtin_confluence' ? 'bg-surface text-ink border border-line' : 'text-muted hover:text-ink'"
+              >
+                All 6 Confluence
+              </button>
+              <button
+                type="button"
+                (click)="strategySource = 'predefined_selected'"
+                class="rounded px-2 py-1.5 font-medium transition-colors"
+                [ngClass]="strategySource === 'predefined_selected' ? 'bg-surface text-ink border border-line' : 'text-muted hover:text-ink'"
+              >
+                Pick Predefined
+              </button>
+              <button
+                type="button"
+                (click)="strategySource = 'custom_script'"
+                class="rounded px-2 py-1.5 font-medium transition-colors"
+                [ngClass]="strategySource === 'custom_script' ? 'bg-surface text-ink border border-line' : 'text-muted hover:text-ink'"
+              >
+                My Python ({{ customStrategies.length }})
+              </button>
+            </div>
+
+            @if (strategySource === 'predefined_selected') {
+              <div class="grid grid-cols-2 gap-1.5 rounded-md border border-line bg-canvas p-2.5">
+                @for (st of predefinedStrategies; track st.id) {
+                  @let checked = selectedBuiltins.includes(st.id);
+                  <label
+                    class="flex items-start gap-2 rounded px-2 py-1.5 text-[11px] cursor-pointer transition-colors"
+                    [ngClass]="checked ? 'bg-subtle text-ink' : 'text-muted hover:text-ink'"
+                  >
+                    <input
+                      type="checkbox"
+                      [checked]="checked"
+                      (change)="toggleBuiltin(st.id)"
+                      class="mt-0.5 accent-accent"
+                    />
+                    <div>
+                      <div class="font-semibold leading-tight">{{ st.label }}</div>
+                      <div class="text-[10px] text-muted leading-tight mt-0.5">{{ st.note }}</div>
+                    </div>
+                  </label>
+                }
+              </div>
+            }
+
+            @if (strategySource === 'custom_script') {
+              <div class="rounded-md border border-line bg-canvas p-3 space-y-2">
+                @if (customStrategies.length === 0) {
+                  <div class="text-[11px] text-muted space-y-2">
+                    <p>No saved custom Python strategies yet. Write and backtest your strategy in Python Strategy Studio first.</p>
+                    <button
+                      type="button"
+                      (click)="navigate.emit({ tab: 'custom_scripts' })"
+                      class="rounded border border-line bg-surface px-2.5 py-1 text-xs font-medium text-ink hover:bg-subtle"
+                    >
+                      Create Custom Python Strategy
+                    </button>
+                  </div>
+                } @else {
+                  <label class="block text-[11px] text-muted">Active Saved &amp; Backtested Python Strategy</label>
+                  <select
+                    [(ngModel)]="customStrategyId"
+                    class="w-full rounded border border-line bg-surface px-2.5 py-1.5 text-xs font-medium text-ink focus:border-accent focus:outline-none"
+                  >
+                    @for (cs of customStrategies; track cs.id) {
+                      <option [ngValue]="cs.id">
+                        {{ cs.name }} ({{ cs.symbol_default }}){{ customPerfNote(cs) }}
+                      </option>
+                    }
+                  </select>
+                }
+              </div>
+            }
+          </div>
+
+          <div class="space-y-2 border-t border-line pt-3">
+            <div class="flex items-center justify-between gap-2">
+              <div class="text-xs font-medium text-ink">Market Feed Mode (Paper P&amp;L Only)</div>
+              <span class="text-[10px] font-mono text-gain">Real Orders: OFF (Locked)</span>
+            </div>
+            <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <button
+                type="button"
+                (click)="autoDataMode !== 'replay_paper' ? (pendingMode = 'replay_paper') : null"
+                class="rounded-md border p-2.5 text-left transition-colors"
+                [ngClass]="autoDataMode === 'replay_paper' ? 'border-accent bg-accent/10 text-ink' : 'border-line bg-canvas text-muted hover:text-ink'"
+              >
+                <div class="flex items-center gap-1.5 text-xs font-semibold">
+                  <lucide-icon [img]="PlayIcon" class="h-3.5 w-3.5" />
+                  Replay Test (Paper)
+                </div>
+                <div class="mt-0.5 text-[11px] text-muted">Replay bars, simulated fills &amp; summary</div>
+              </button>
+              <button
+                type="button"
+                (click)="autoDataMode !== 'live_upstox_paper' ? (pendingMode = 'live_upstox_paper') : null"
+                class="rounded-md border p-2.5 text-left transition-colors"
+                [ngClass]="autoDataMode === 'live_upstox_paper' ? 'border-accent bg-accent/10 text-ink' : 'border-line bg-canvas text-muted hover:text-ink'"
+              >
+                <div class="flex items-center gap-1.5 text-xs font-semibold">
+                  <lucide-icon [img]="RadioIcon" class="h-3.5 w-3.5" />
+                  Live Upstox → Paper
+                </div>
+                <div class="mt-0.5 text-[11px] text-muted">Live quotes, simulated fills &amp; summary</div>
+              </button>
+            </div>
+          </div>
+
+          <div class="space-y-2 border-t border-line pt-3">
+            <label class="flex items-start gap-2.5 cursor-pointer">
+              <input type="checkbox" [(ngModel)]="onlySellOnProfit" class="mt-0.5 accent-accent" />
+              <div>
+                <div class="text-xs font-semibold text-ink">Only Sell When Profit Target Met</div>
+                <div class="text-[11px] text-muted">Skips stop-loss exits and holds intraday until net target is hit.</div>
+              </div>
+            </label>
+
+            @if (onlySellOnProfit) {
+              <div class="flex items-start gap-2 rounded-md border border-warn/40 bg-warn/10 px-2.5 py-2 text-[11px] text-ink">
+                <lucide-icon [img]="ShieldAlertIcon" class="h-3.5 w-3.5 shrink-0 text-warn mt-0.5" />
+                <span>Note: Skipping stop-losses lets unrealized drawdown grow if price moves against you.</span>
+              </div>
+            }
+
+            <label class="flex items-start gap-2.5 cursor-pointer">
+              <input type="checkbox" [(ngModel)]="enforceMisCutoff" class="mt-0.5 accent-accent" />
+              <div>
+                <div class="text-xs font-medium text-ink">Enforce 3:15 PM MIS Intraday Safety Square-Off</div>
+                <div class="text-[11px] text-muted">Closes open paper positions before market close (no overnight carry).</div>
+              </div>
+            </label>
+          </div>
+
+          <div class="space-y-2 border-t border-line pt-3">
+            <div class="flex items-center justify-between gap-2">
+              <label class="text-xs font-medium text-ink">Live Quote Interval</label>
+              <select
+                [(ngModel)]="intervalMs"
+                class="rounded border border-line bg-canvas px-2 py-1 text-[11px] font-mono text-ink focus:border-accent focus:outline-none"
+              >
+                @for (opt of intervalOptions; track opt.value) {
+                  <option [ngValue]="opt.value">{{ opt.label }}</option>
+                }
+              </select>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted font-mono tabular-nums">
+              <span>
+                Feed: {{ liveFeed?.status || 'stopped' }} · Ticks: {{ liveFeed?.tick_count ?? 0 }}
+                {{ liveFeed?.latency_ms ? ' · ' + liveFeed?.latency_ms + 'ms' : '' }}
+              </span>
+              <div class="flex items-center gap-2 font-sans">
+                <button type="button" (click)="toggleLiveFeed()" class="text-accent hover:underline">
+                  {{ liveFeed?.active ? 'Pause Feed' : 'Test Feed' }}
+                </button>
+                <button type="button" (click)="checkWsAuth()" class="inline-flex items-center gap-1 text-muted hover:text-ink">
+                  <lucide-icon [img]="WifiIcon" class="h-3 w-3" />
+                  WS Check
+                </button>
+              </div>
+            </div>
+            @if (liveFeed?.last_error && liveFeed?.status === 'waiting_for_token') {
+              <div class="text-[11px] text-muted">
+                {{ upstox.has_token ? liveFeed!.last_error : 'No Upstox token set yet — add it in Integrations.' }}
+              </div>
+            }
+            @if (wsCheckMsg) {
+              <div class="text-[11px] text-muted">{{ wsCheckMsg }}</div>
+            }
+          </div>
+
+          <div class="flex gap-2.5 pt-2">
+            <button
+              type="button"
+              [disabled]="busy"
+              (click)="startAuto()"
+              class="flex-1 inline-flex items-center justify-center gap-1.5 rounded-md bg-accent px-4 py-2.5 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-60"
+            >
+              <lucide-icon [img]="BotIcon" class="h-4 w-4" />
+              {{ busy ? 'Starting…' : 'Start Auto-Trading' }}
+            </button>
+            <button
+              type="button"
+              [disabled]="busy"
+              (click)="stopAuto()"
+              class="inline-flex items-center justify-center gap-1.5 rounded-md border border-line bg-canvas px-3.5 py-2.5 text-xs font-medium text-ink hover:bg-subtle disabled:opacity-60"
+            >
+              <lucide-icon [img]="SquareIcon" class="h-3.5 w-3.5" />
+              Stop
+            </button>
+          </div>
+        </section>
+      </div>
+    </div>
+  }
+
+  @if (subTab === 'top_picks') {
+    <div class="space-y-4">
+      <section class="rounded-lg border border-line bg-surface p-5">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div class="flex items-center gap-2">
+              <lucide-icon [img]="AwardIcon" class="h-4 w-4 text-accent" />
+              <h2 class="font-display text-base font-semibold text-ink">
+                Top Trading Stocks for Profit (by Strategy Confluence)
+              </h2>
+            </div>
+            <p class="mt-0.5 text-xs text-muted">
+              Ranked by strategy agreement, estimated win rate, and net profit after NSE fees for {{ capitalNum | inr:0 }} capital ({{ leverage }}x MIS).
+              {{ picksRegime ? ' · Overall regime: ' + picksRegime.replace('_', ' ') : '' }}
+            </p>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button
+              type="button"
+              (click)="setPicksScopeAndLoad('all')"
+              class="rounded-md border px-2.5 py-1 text-xs font-medium"
+              [ngClass]="picksScope === 'all' ? 'border-accent bg-accent/10 text-accent' : 'border-line text-muted hover:text-ink'"
+            >
+              All NSE ({{ universe.length }})
+            </button>
+            <button
+              type="button"
+              (click)="setPicksScopeAndLoad('tracked')"
+              class="rounded-md border px-2.5 py-1 text-xs font-medium"
+              [ngClass]="picksScope === 'tracked' ? 'border-accent bg-accent/10 text-accent' : 'border-line text-muted hover:text-ink'"
+            >
+              My Tracked ({{ config.tracked_symbols.length }})
+            </button>
+            <button
+              type="button"
+              (click)="loadTopPicks()"
+              class="rounded-md border border-line bg-canvas px-2.5 py-1 text-xs font-medium text-ink hover:bg-subtle"
+            >
+              Rescan
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section class="rounded-lg border border-line bg-surface overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs">
+            <thead class="border-b border-line bg-subtle/40 text-[11px] font-medium text-muted">
+              <tr>
+                <th class="px-4 py-2.5">Rank &amp; Stock</th>
+                <th class="px-3 py-2.5">Direction</th>
+                <th class="px-3 py-2.5">Winning Strategies</th>
+                <th class="px-3 py-2.5 text-right">LTP / Target</th>
+                <th class="px-3 py-2.5 text-right">Est. Net Profit</th>
+                <th class="px-3 py-2.5 text-right">Conf. / Win%</th>
+                <th class="px-4 py-2.5 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-line">
+              @if (loadingPicks && topPicks.length === 0) {
+                <tr>
+                  <td colspan="7" class="px-4 py-8 text-center text-muted">
+                    Scoring all NSE stocks with Python multi-strategy engine…
+                  </td>
+                </tr>
+              } @else {
+                @for (p of topPicks; track p.symbol; let idx = $index) {
+                  <tr class="hover:bg-subtle/30 transition-colors">
+                    <td class="px-4 py-3">
+                      <div class="flex items-center gap-2">
+                        <span class="font-mono text-[11px] text-muted">#{{ idx + 1 }}</span>
+                        <div>
+                          <div class="font-semibold text-ink">
+                            {{ p.symbol }}
+                            @if (p.is_tracked) {
+                              <span class="ml-1.5 text-[10px] font-normal text-accent">Tracked</span>
+                            }
+                          </div>
+                          <div class="text-[11px] text-muted">{{ p.sector }} · {{ p.regime.replace('_', ' ') }}</div>
+                        </div>
+                      </div>
+                    </td>
+                    <td class="px-3 py-3 font-mono font-semibold">
+                      <span class="inline-flex items-center gap-1" [ngClass]="p.direction === 'BUY' ? 'text-gain' : 'text-loss'">
+                        <lucide-icon [img]="p.direction === 'BUY' ? TrendingUpIcon : TrendingDownIcon" class="h-3.5 w-3.5" />
+                        {{ p.action }}
+                      </span>
+                      <div class="text-[10px] font-normal text-muted">x{{ p.qty }} qty</div>
+                    </td>
+                    <td class="px-3 py-3 max-w-xs">
+                      <div class="font-medium text-ink">
+                        {{ p.agreeing_strategies }}/{{ p.total_strategies }} aligned
+                      </div>
+                      <div class="text-[11px] text-muted leading-snug">
+                        {{ joinStrategyLabels(p.winning_strategies) }}
+                      </div>
+                    </td>
+                    <td class="px-3 py-3 text-right font-mono tabular-nums">
+                      <div class="text-ink">{{ p.ltp | inr }}</div>
+                      <div class="text-[11px] text-muted">
+                        TP {{ p.target_price | inr }} ({{ p.move_pct.toFixed(2) }}%)
+                      </div>
+                    </td>
+                    <td class="px-3 py-3 text-right font-mono tabular-nums">
+                      <div class="font-semibold text-gain">{{ p.expected_net_profit | inr }}</div>
+                      <div class="text-[10px] text-muted">Fees {{ p.expected_charges | inr }}</div>
+                    </td>
+                    <td class="px-3 py-3 text-right font-mono tabular-nums">
+                      <div class="font-semibold text-ink">{{ p.confidence.toFixed(0) }}%</div>
+                      <div class="text-[10px] text-muted">{{ p.estimated_win_rate.toFixed(0) }}% win</div>
+                    </td>
+                    <td class="px-4 py-3 text-right">
+                      <div class="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          (click)="quickPaperTrade(p)"
+                          class="rounded-md bg-accent px-2.5 py-1 text-[11px] font-medium text-white hover:opacity-95 whitespace-nowrap"
+                        >
+                          Paper Trade
+                        </button>
+                        <button
+                          type="button"
+                          (click)="navigate.emit({ tab: 'terminal', symbol: p.symbol })"
+                          class="rounded-md border border-line p-1 text-muted hover:text-ink hover:bg-subtle"
+                          title="Open chart"
+                        >
+                          <lucide-icon [img]="CandlestickChartIcon" class="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                }
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+      <div class="flex items-center gap-2 text-[11px] text-muted">
+        <lucide-icon [img]="ActivityIcon" class="h-3.5 w-3.5" />
+        <span>
+          Expected profits are calculated from live ATR-based intraday targets minus exact NSE brokerage, STT, GST, exchange/SEBI fees, stamp duty, and slippage.
+        </span>
+      </div>
+    </div>
+  }
+
+  @if (subTab === 'planner') {
+    <app-goal-trader-view
+      [overview]="overview"
+      (refresh)="refresh.emit()"
+      (toast)="toast.emit($event)"
+    />
+  }
+
+  <app-confirm-drawer
+    [open]="pendingMode !== null"
+    [title]="pendingMode === 'live_upstox_paper' ? 'Switch to Live Upstox Quotes (Paper Mode)?' : 'Switch to Replay Test (Paper Mode)?'"
+    [description]="pendingMode === 'live_upstox_paper'
+      ? 'This pulls read-only live NSE quotes from Upstox and records simulated fills in PostgreSQL. PAPER_TRADING_ONLY stays ON (locked) — zero real broker orders will ever be placed.'
+      : 'This switches the feed to historical replay candles and records simulated fills in your Replay summary. PAPER_TRADING_ONLY stays ON (locked).'"
+    [confirmLabel]="pendingMode === 'live_upstox_paper' ? 'Switch to Live Quotes (Paper)' : 'Switch to Replay Test'"
+    (confirmed)="confirmModeSwitch()"
+    (cancelled)="pendingMode = null"
+  />
+</div>

@@ -1,0 +1,149 @@
+<div class="space-y-5">
+  <!-- CSV Export Center -->
+  <section class="rounded-lg border border-line bg-surface p-5">
+    <div class="flex items-start gap-2.5">
+      <lucide-icon [img]="FileSpreadsheetIcon" class="mt-0.5 h-5 w-5 text-accent shrink-0" />
+      <div>
+        <h2 class="font-display text-base font-semibold text-ink">
+          Audit Reports &amp; Tax-Ready CSV Exports
+        </h2>
+        <p class="mt-0.5 text-xs text-muted">
+          Formula-safe CSV exports generated directly from your PostgreSQL ledger for accounting, Excel analysis, and strategy journaling.
+        </p>
+      </div>
+    </div>
+
+    <div class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      @for (exp of exportCards; track exp.kind) {
+        <button
+          type="button"
+          (click)="downloadCsv(exp.kind)"
+          class="flex flex-col justify-between text-left rounded-md border border-line bg-canvas p-4 hover:border-accent transition-colors"
+        >
+          <div>
+            <div class="text-sm font-semibold text-ink">{{ exp.title }}</div>
+            <div class="mt-0.5 text-[11px] font-mono tabular-nums text-muted">{{ exp.meta }}</div>
+          </div>
+          <div class="mt-3 inline-flex items-center gap-1.5 text-xs font-medium text-accent">
+            <lucide-icon [img]="DownloadIcon" class="h-3.5 w-3.5" />
+            Download CSV
+          </div>
+        </button>
+      }
+    </div>
+  </section>
+
+  <!-- Monthly Compounding & Expectancy Simulator -->
+  <section class="rounded-lg border border-line bg-surface p-5">
+    <div class="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-line">
+      <div>
+        <h3 class="font-display text-base font-semibold text-ink">Monthly Goal Expectancy Projection</h3>
+        <p class="text-xs text-muted">
+          Realistic expected equity curve factoring winning days vs. losing days (0.85× stop-loss average)
+        </p>
+      </div>
+      <div class="text-right font-mono tabular-nums">
+        <div class="text-[11px] text-muted">Projected {{ tradingDays }}-Day Net</div>
+        <div
+          class="text-lg font-bold"
+          [ngClass]="projection.expectedMonthly >= 0 ? 'text-gain' : 'text-loss'"
+        >
+          {{ projection.expectedMonthly >= 0 ? '+' : '' }}{{ projection.expectedMonthly | inr:0 }}
+        </div>
+      </div>
+    </div>
+
+    <div class="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-4">
+      <div>
+        <label class="block text-[11px] text-muted">Starting Capital (₹)</label>
+        <input
+          type="number"
+          step="1000"
+          [(ngModel)]="startCap"
+          class="mt-1 w-full rounded-md border border-line bg-canvas px-3 py-1.5 font-mono text-xs tabular-nums text-ink"
+        />
+      </div>
+      <div>
+        <label class="block text-[11px] text-muted">Daily Net Target (₹)</label>
+        <input
+          type="number"
+          step="50"
+          [(ngModel)]="dailyGoal"
+          class="mt-1 w-full rounded-md border border-line bg-canvas px-3 py-1.5 font-mono text-xs tabular-nums text-ink"
+        />
+      </div>
+      <div>
+        <label class="block text-[11px] text-muted">Winning Days ({{ winDaysPct }}%)</label>
+        <input
+          type="range"
+          min="30"
+          max="85"
+          [(ngModel)]="winDaysPct"
+          class="mt-2.5 w-full accent-blue-600"
+        />
+      </div>
+      <div>
+        <label class="block text-[11px] text-muted">Trading Days / Month</label>
+        <input
+          type="number"
+          min="5"
+          max="25"
+          [ngModel]="tradingDays"
+          (ngModelChange)="onDaysChange($event)"
+          class="mt-1 w-full rounded-md border border-line bg-canvas px-3 py-1.5 font-mono text-xs tabular-nums text-ink"
+        />
+      </div>
+    </div>
+
+    @let pSvg = projectionSvg;
+    <div class="mt-5 h-56 w-full rounded-lg border border-line bg-canvas/50 p-3 flex flex-col">
+      <div class="flex justify-between font-mono text-[10px] text-muted">
+        <span>End {{ projection.finalBal | inr:0 }}</span>
+        <span>Start {{ startCap | inr:0 }}</span>
+      </div>
+      <svg viewBox="0 0 640 175" class="w-full flex-1 overflow-visible">
+        @if (pSvg.area) {
+          <svg:path [attr.d]="pSvg.area" fill="var(--brand-accent)" fill-opacity="0.14" />
+        }
+        @if (pSvg.line) {
+          <svg:path [attr.d]="pSvg.line" fill="none" stroke="var(--brand-accent)" stroke-width="2.2" />
+        }
+      </svg>
+    </div>
+  </section>
+
+  <!-- Saved Strategy Runs Archive -->
+  <section class="rounded-lg border border-line bg-surface">
+    <div class="border-b border-line px-5 py-3.5">
+      <h3 class="font-display text-sm font-semibold text-ink">Persisted Python Run Archive</h3>
+    </div>
+    @if ((data?.runs || []).length === 0) {
+      <div class="px-5 py-8 text-center text-xs text-muted">No saved backtest or optimizer runs yet.</div>
+    } @else {
+      <div class="overflow-x-auto">
+        <table class="w-full text-left text-xs">
+          <thead>
+            <tr class="border-b border-line text-[11px] text-muted">
+              <th class="px-4 py-2.5 font-medium">Run ID</th>
+              <th class="px-3 py-2.5 font-medium">Type</th>
+              <th class="px-3 py-2.5 font-medium">Symbol</th>
+              <th class="px-3 py-2.5 font-medium">Summary</th>
+              <th class="px-4 py-2.5 font-medium text-right">Timestamp</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-line font-mono tabular-nums">
+            @for (r of data!.runs.slice(0, 15); track r.id) {
+              <tr>
+                <td class="px-4 py-2.5 text-muted">#{{ r.id }}</td>
+                <td class="px-3 py-2.5 text-ink font-semibold">{{ r.run_type }}</td>
+                <td class="px-3 py-2.5 text-ink">{{ r.symbol }}</td>
+                <td class="px-3 py-2.5 text-[11px] text-muted truncate max-w-xs">{{ r.summary_json }}</td>
+                <td class="px-4 py-2.5 text-right text-muted">{{ formatDate(r.created_at) }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </section>
+</div>

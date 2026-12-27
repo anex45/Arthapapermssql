@@ -1,0 +1,44 @@
+<div class="max-w-3xl mx-auto my-10 border border-line rounded-lg bg-surface p-8">
+  <div class="flex items-start gap-4">
+    <div class="h-10 w-10 rounded-md bg-subtle border border-line flex items-center justify-center shrink-0">
+      <lucide-icon [img]="KeyRoundIcon" class="h-5 w-5 text-accent" />
+    </div>
+    <div class="flex-1 min-w-0">
+      <div class="text-[11px] font-medium text-muted">
+        Integration Setup Required
+      </div>
+      <h2 class="font-display text-xl font-semibold tracking-tight text-ink mt-1">
+        Connect your trading data credentials to unlock the full desk.
+      </h2>
+      <p class="text-sm text-muted mt-2 leading-relaxed">
+        Welcome, <span class="font-semibold text-ink">{{ user.display_name }}</span>.
+        {{ user.role === 'owner'
+          ? 'No Upstox token is currently stored in server environment secrets or your encrypted profile. Add your Upstox credentials in Integrations, or practice using offline Replay sessions.'
+          : 'Each account keeps its own encrypted Upstox, Telegram, and MSSQL credentials in the database. Enter your credentials in Integrations to enable live read-only quotes, or switch to Replay Practice Mode.' }}
+      </p>
+
+      <div class="mt-6 flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          (click)="configure.emit()"
+          class="inline-flex items-center gap-2 px-4 py-2.5 rounded-md bg-ink hover:opacity-90 text-canvas text-sm font-semibold transition-opacity"
+        >
+          Configure My Integrations
+          <lucide-icon [img]="ArrowRightIcon" class="h-4 w-4" />
+        </button>
+        <button
+          type="button"
+          [disabled]="unlocking"
+          (click)="unlockReplay.emit()"
+          class="inline-flex items-center gap-2 px-4 py-2.5 rounded-md border border-line bg-canvas hover:bg-subtle text-ink text-sm font-semibold transition-colors disabled:opacity-60"
+        >
+          <lucide-icon [img]="PlayIcon" class="h-4 w-4 text-gain" />
+          {{ unlocking ? 'Opening Replay Mode...' : 'Continue in Replay Practice Mode' }}
+        </button>
+      </div>
+      <div class="mt-4 text-[11px] text-muted font-mono tabular-nums">
+        Strictly paper trading · Credentials encrypted with AES-256-GCM before DB storage
+      </div>
+    </div>
+  </div>
+</div>

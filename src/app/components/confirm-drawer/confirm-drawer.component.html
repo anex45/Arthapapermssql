@@ -1,0 +1,42 @@
+@if (open) {
+  <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4">
+    <div class="w-full max-w-md rounded-lg border border-line bg-surface p-6 text-ink">
+      <div class="flex items-start justify-between gap-4">
+        <div class="flex items-start gap-3">
+          <lucide-icon
+            [img]="AlertTriangleIcon"
+            [class]="'mt-0.5 h-5 w-5 shrink-0 ' + (danger ? 'text-loss' : 'text-warn')"
+          />
+          <div>
+            <h3 class="font-display text-base font-semibold">{{ title }}</h3>
+            <p class="mt-1.5 text-sm leading-relaxed text-muted">{{ description }}</p>
+          </div>
+        </div>
+        <button
+          type="button"
+          (click)="cancelled.emit()"
+          class="rounded-md p-1 text-muted hover:bg-subtle hover:text-ink transition-colors"
+          aria-label="Close confirmation"
+        >
+          <lucide-icon [img]="XIcon" class="h-4 w-4" />
+        </button>
+      </div>
+      <div class="mt-6 flex items-center justify-end gap-2">
+        <button
+          type="button"
+          (click)="cancelled.emit()"
+          class="rounded-lg border border-line px-4 py-2 text-sm font-medium text-ink hover:bg-subtle transition-colors whitespace-nowrap shrink-0"
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          (click)="confirmed.emit()"
+          [class]="'rounded-lg px-4 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90 whitespace-nowrap shrink-0 ' + (danger ? 'bg-loss' : 'bg-warn')"
+        >
+          {{ confirmLabel }}
+        </button>
+      </div>
+    </div>
+  </div>
+}

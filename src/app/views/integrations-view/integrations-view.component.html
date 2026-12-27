@@ -1,0 +1,483 @@
+<div class="space-y-6">
+  <!-- Per-User Encrypted Credential Vault -->
+  <section class="rounded-xl border border-line bg-surface p-6">
+    <div class="flex flex-wrap items-start justify-between gap-3">
+      <div class="flex items-start gap-3">
+        <lucide-icon [img]="LockIcon" class="mt-0.5 h-5 w-5 text-accent shrink-0" />
+        <div>
+          <h2 class="font-display text-lg font-bold text-ink">
+            My Saved Credentials (Encrypted in DB)
+          </h2>
+          <p class="mt-0.5 text-xs text-muted">
+            Saved per account (<span class="font-mono text-ink">{{ authUser.username }}</span> ·
+            <span class="font-mono uppercase text-ink">{{ authUser.role }}</span>) with AES-256-GCM encryption.
+            Raw secrets are never returned to the browser after saving.
+          </p>
+        </div>
+      </div>
+      <div class="text-[11px] font-mono text-muted">
+        {{
+          myInteg?.encryption_persistent
+            ? 'Encryption Key: Persistent (Env)'
+            : 'Encryption Key: Ephemeral Session — set CREDENTIALS_ENCRYPTION_KEY in host secrets'
+        }}
+      </div>
+    </div>
+
+    @if (myInteg; as mi) {
+      <div class="mt-4 grid grid-cols-1 gap-3 rounded-lg bg-subtle/60 p-4 text-xs font-mono tabular-nums sm:grid-cols-3">
+        <div class="flex items-start justify-between gap-2">
+          <div>
+            <span class="font-sans text-muted block">Upstox Data</span>
+            <span class="font-semibold" [ngClass]="mi.has_upstox ? 'text-gain' : 'text-warn'">
+              {{ sourceLabel(mi.upstox_source) }}
+            </span>
+            @if (mi.upstox_token_masked) {
+              <div class="text-[11px] text-muted mt-0.5">{{ mi.upstox_token_masked }}</div>
+            }
+          </div>
+          @if (mi.upstox_source === 'db') {
+            <button
+              type="button"
+              (click)="clearMyVault('upstox')"
+              class="p-1 text-muted hover:text-loss"
+              title="Clear saved Upstox credentials"
+            >
+              <lucide-icon [img]="Trash2Icon" class="h-3.5 w-3.5" />
+            </button>
+          }
+        </div>
+
+        <div class="flex items-start justify-between gap-2">
+          <div>
+            <span class="font-sans text-muted block">Telegram Bot</span>
+            <span class="font-semibold" [ngClass]="mi.has_telegram ? 'text-gain' : 'text-muted'">
+              {{ sourceLabel(mi.telegram_source) }}
+            </span>
+            @if (mi.telegram_bot_token_masked) {
+              <div class="text-[11px] text-muted mt-0.5">
+                {{ mi.telegram_bot_token_masked }} · {{ mi.telegram_chat_id_masked }}
+              </div>
+            }
+          </div>
+          @if (mi.telegram_source === 'db') {
+            <button
+              type="button"
+              (click)="clearMyVault('telegram')"
+              class="p-1 text-muted hover:text-loss"
+              title="Clear saved Telegram credentials"
+            >
+              <lucide-icon [img]="Trash2Icon" class="h-3.5 w-3.5" />
+            </button>
+          }
+        </div>
+
+        <div class="flex items-start justify-between gap-2">
+          <div>
+            <span class="font-sans text-muted block">MSSQL Exporter</span>
+            <span class="font-semibold" [ngClass]="mi.has_mssql ? 'text-gain' : 'text-muted'">
+              {{ sourceLabel(mi.mssql_source) }}
+            </span>
+          </div>
+          @if (mi.mssql_source === 'db') {
+            <button
+              type="button"
+              (click)="clearMyVault('mssql')"
+              class="p-1 text-muted hover:text-loss"
+              title="Clear saved MSSQL string"
+            >
+              <lucide-icon [img]="Trash2Icon" class="h-3.5 w-3.5" />
+            </button>
+          }
+        </div>
+      </div>
+    }
+
+    <div class="mt-5 grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <div class="space-y-3">
+        <h3 class="font-display text-sm font-semibold text-ink">Upstox Read-Only Credentials</h3>
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <input
+            type="text"
+            placeholder="Upstox API Key (client_id)"
+            [(ngModel)]="myUpstoxKey"
+            class="rounded-lg border border-line bg-canvas px-3 py-2 text-xs text-ink"
+          />
+          <input
+            type="password"
+            placeholder="Upstox API Secret"
+            [(ngModel)]="myUpstoxSecret"
+            class="rounded-lg border border-line bg-canvas px-3 py-2 text-xs text-ink"
+          />
+        </div>
+        <input
+          type="text"
+          placeholder="Redirect URI (e.g. https://.../api/upstox/callback)"
+          [(ngModel)]="myUpstoxRedirect"
+          class="w-full rounded-lg border border-line bg-canvas px-3 py-2 text-xs text-ink"
+        />
+        <input
+          type="password"
+          placeholder="Daily UPSTOX_ACCESS_TOKEN (encrypted before saving)"
+          [(ngModel)]="myUpstoxToken"
+          class="w-full rounded-lg border border-line bg-canvas px-3 py-2 text-xs text-ink"
+        />
+      </div>
+
+      <div class="space-y-3">
+        <h3 class="font-display text-sm font-semibold text-ink">Telegram &amp; MSSQL Sync</h3>
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <input
+            type="password"
+            placeholder="TELEGRAM_BOT_TOKEN"
+            [(ngModel)]="myTgBot"
+            class="rounded-lg border border-line bg-canvas px-3 py-2 text-xs text-ink"
+          />
+          <input
+            type="text"
+            placeholder="TELEGRAM_CHAT_ID"
+            [(ngModel)]="myTgChat"
+            class="rounded-lg border border-line bg-canvas px-3 py-2 text-xs text-ink"
+          />
+        </div>
+        <input
+          type="password"
+          placeholder="MSSQL_CONNECTION_STRING (optional, encrypted)"
+          [(ngModel)]="myMssql"
+          class="w-full rounded-lg border border-line bg-canvas px-3 py-2 text-xs text-ink"
+        />
+        <div class="flex flex-wrap items-center gap-3 pt-1">
+          <button
+            type="button"
+            [disabled]="savingVault"
+            (click)="saveMyVault()"
+            class="rounded-lg bg-accent px-4 py-2 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-60"
+          >
+            {{ savingVault ? 'Encrypting & Saving…' : 'Save Encrypted Credentials' }}
+          </button>
+          <span class="text-[11px] text-muted">
+            Leave any field blank to keep its existing saved value.
+          </span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Owner-only Runtime Token Refresh & Telegram Polling -->
+  @if (isOwner) {
+    <section class="rounded-xl border border-line bg-surface p-6">
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div class="flex items-start gap-3">
+          <lucide-icon [img]="KeyRoundIcon" class="mt-0.5 h-5 w-5 text-accent shrink-0" />
+          <div>
+            <h2 class="font-display text-lg font-bold text-ink">
+              Owner Live Feed &amp; Upstox Token Generator
+            </h2>
+            <p class="mt-0.5 text-xs text-muted">
+              Read-only market data access (zero order routes exist). Uses Owner env secrets or your encrypted credentials above.
+            </p>
+          </div>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button
+            type="button"
+            (click)="verifyToken()"
+            class="rounded-lg border border-line px-3 py-1.5 text-xs font-medium text-ink hover:bg-subtle"
+          >
+            Check Token
+          </button>
+          <button
+            type="button"
+            (click)="syncMarketData()"
+            class="rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-white hover:opacity-90"
+          >
+            Sync Live Quotes
+          </button>
+        </div>
+      </div>
+
+      @if (upstox; as u) {
+        <div class="mt-4 grid grid-cols-2 gap-3 rounded-lg bg-subtle/60 p-4 text-xs font-mono tabular-nums sm:grid-cols-4">
+          <div>
+            <span class="font-sans text-muted block">Token Status</span>
+            <span class="font-semibold" [ngClass]="!u.token_expired && u.has_token ? 'text-gain' : 'text-warn'">
+              {{ u.has_token ? (u.token_expired ? 'EXPIRED' : 'ACTIVE') : 'NOT SET' }}
+            </span>
+          </div>
+          <div>
+            <span class="font-sans text-muted block">Masked Token</span>
+            <span class="text-ink">{{ u.token_masked || '—' }}</span>
+          </div>
+          <div>
+            <span class="font-sans text-muted block">User ID</span>
+            <span class="text-ink">{{ u.user_id || '—' }}</span>
+          </div>
+          <div>
+            <span class="font-sans text-muted block">Expiry</span>
+            <span class="text-ink">{{ formatExpiry(u.token_exp) }}</span>
+          </div>
+        </div>
+      }
+
+      <div class="mt-5 grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <div class="rounded-lg bg-subtle/50 p-3.5 text-xs space-y-2">
+          <div class="font-medium text-ink">Option A — Upstox v3 One-Tap Approval (Notifier Webhook)</div>
+          <p class="text-muted">
+            Register this webhook in your Upstox Developer App, then request approval on mobile/WhatsApp:
+          </p>
+          <code class="block break-all rounded bg-canvas px-2 py-1 font-mono text-[11px] text-ink border border-line">
+            {{ upstox?.notifier_webhook_url || '/api/upstox/notifier' }}
+          </code>
+          <button
+            type="button"
+            (click)="requestV3AutoToken()"
+            class="rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-white hover:opacity-90"
+          >
+            Request Token (v3 Push / WhatsApp)
+          </button>
+        </div>
+
+        <div class="rounded-lg bg-subtle/50 p-3.5 text-xs space-y-2">
+          <div class="font-medium text-ink">Option B — Upstox v2 OAuth Login &amp; Code Exchange</div>
+          <div class="flex flex-wrap gap-2">
+            <button
+              type="button"
+              (click)="buildOAuthUrl()"
+              class="rounded-lg border border-line bg-surface px-3 py-1.5 text-xs font-medium text-ink hover:bg-subtle"
+            >
+              Build Login URL
+            </button>
+            @if (oauthUrl) {
+              <a
+                [href]="oauthUrl"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="rounded-lg border border-accent px-3 py-1.5 text-xs font-medium text-accent hover:bg-accent/10"
+              >
+                Open Upstox Login
+              </a>
+            }
+          </div>
+          <div class="flex gap-2">
+            <input
+              type="text"
+              placeholder="Paste auth code from redirect"
+              [(ngModel)]="authCode"
+              class="flex-1 rounded-lg border border-line bg-canvas px-3 py-1.5 text-xs text-ink"
+            />
+            <button
+              type="button"
+              (click)="exchangeCode()"
+              class="rounded-lg bg-ink px-3 py-1.5 text-xs font-medium text-canvas hover:opacity-90"
+            >
+              Exchange Code
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="rounded-xl border border-line bg-surface p-6">
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div class="flex items-start gap-3">
+          <lucide-icon [img]="SendIcon" class="mt-0.5 h-5 w-5 text-accent shrink-0" />
+          <div>
+            <h2 class="font-display text-lg font-bold text-ink">Owner Telegram Two-Way Bot Controls</h2>
+            <p class="mt-0.5 text-xs text-muted">
+              Commands: <code class="font-mono">/status /pnl /positions /suggest /goal &lt;amt&gt; /pause /auto /squareoff</code>
+            </p>
+          </div>
+        </div>
+        <div class="flex gap-2">
+          <button
+            type="button"
+            (click)="testTelegram()"
+            class="rounded-lg border border-line px-3 py-1.5 text-xs font-medium text-ink hover:bg-subtle"
+          >
+            Send Test Alert
+          </button>
+          <button
+            type="button"
+            (click)="togglePolling()"
+            class="rounded-lg px-3 py-1.5 text-xs font-medium text-white hover:opacity-90"
+            [ngClass]="telegram?.polling_active ? 'bg-warn' : 'bg-accent'"
+          >
+            {{ telegram?.polling_active ? 'Stop Polling' : 'Start Bot Polling' }}
+          </button>
+        </div>
+      </div>
+
+      <div class="mt-5 grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <div class="space-y-3">
+          <div class="text-xs font-mono text-muted">
+            Status:
+            @if (telegram?.configured) {
+              <span class="text-gain font-semibold">
+                CONFIGURED ({{ telegram?.bot_token_masked }} · {{ telegram?.chat_id_masked }})
+              </span>
+            } @else {
+              <span class="text-warn font-semibold">NOT CONFIGURED</span>
+            }
+          </div>
+          <div class="pt-1 space-y-2">
+            <div class="text-xs font-semibold text-ink">Preview Bot Command Response</div>
+            <div class="flex gap-2">
+              <input
+                type="text"
+                [(ngModel)]="simCmd"
+                class="flex-1 rounded-lg border border-line bg-canvas px-3 py-1.5 font-mono text-xs text-ink"
+              />
+              <button
+                type="button"
+                (click)="runSimulatedCmd()"
+                class="rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-white hover:opacity-90"
+              >
+                Test Cmd
+              </button>
+            </div>
+            @if (simReply) {
+              <pre class="whitespace-pre-wrap rounded-lg border border-line bg-canvas p-3 font-mono text-[11px] text-ink">{{ simReply }}</pre>
+            }
+          </div>
+        </div>
+
+        <div class="rounded-lg border border-line bg-canvas p-3 max-h-64 overflow-y-auto space-y-2">
+          <div class="text-xs font-semibold text-ink pb-1 border-b border-line">Telegram Activity Log</div>
+          @if ((telegram?.logs || []).length === 0) {
+            <div class="py-6 text-center text-xs text-muted">No Telegram events recorded yet.</div>
+          } @else {
+            @for (l of telegram!.logs; track l.id) {
+              <div class="text-[11px] border-b border-line/60 pb-2">
+                <div class="flex justify-between font-mono text-muted">
+                  <span class="font-semibold text-ink">{{ l.direction }} · {{ l.command_or_type }}</span>
+                  <span>{{ l.status }}</span>
+                </div>
+                <div class="mt-0.5 text-muted whitespace-pre-wrap">{{ l.message }}</div>
+              </div>
+            }
+          }
+        </div>
+      </div>
+    </section>
+
+    <section class="rounded-xl border border-line bg-surface p-6">
+      <div class="flex items-start gap-3">
+        <lucide-icon [img]="UsersIcon" class="mt-0.5 h-5 w-5 text-accent shrink-0" />
+        <div class="flex-1 min-w-0">
+          <h2 class="font-display text-lg font-bold text-ink">Registered Accounts (Owner View)</h2>
+          <p class="mt-0.5 text-xs text-muted">
+            Only the Owner sees server env credentials. Other users must save their own encrypted keys or opt into Replay Practice Mode.
+          </p>
+          <div class="mt-4 overflow-x-auto">
+            <table class="w-full text-left text-xs">
+              <thead class="border-b border-line text-[11px] text-muted">
+                <tr>
+                  <th class="py-2 pr-4 font-medium">Username</th>
+                  <th class="py-2 pr-4 font-medium">Role</th>
+                  <th class="py-2 pr-4 font-medium">Upstox</th>
+                  <th class="py-2 pr-4 font-medium">Telegram</th>
+                  <th class="py-2 pr-4 font-medium">Access</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-line/60 font-mono tabular-nums">
+                @for (u of usersList; track u.id) {
+                  <tr>
+                    <td class="py-2 pr-4 text-ink font-semibold">{{ u.username }}</td>
+                    <td class="py-2 pr-4 uppercase text-muted">{{ u.role }}</td>
+                    <td class="py-2 pr-4" [ngClass]="u.has_upstox ? 'text-gain' : 'text-muted'">
+                      {{ u.has_upstox ? (u.uses_owner_env ? 'OWNER ENV' : 'SAVED DB') : '—' }}
+                    </td>
+                    <td class="py-2 pr-4" [ngClass]="u.has_telegram ? 'text-gain' : 'text-muted'">
+                      {{ u.has_telegram ? 'SET' : '—' }}
+                    </td>
+                    <td class="py-2 pr-4" [ngClass]="u.integration_ready ? 'text-gain' : 'text-warn'">
+                      {{ u.integration_ready ? (u.has_upstox ? 'LIVE READY' : 'REPLAY') : 'GATED' }}
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+  }
+
+  <!-- Downloadable Project Bundle & Local Run Documentation -->
+  <section class="rounded-xl border border-line bg-surface p-6">
+    <div class="flex items-start gap-3">
+      <lucide-icon [img]="DownloadIcon" class="mt-0.5 h-5 w-5 text-accent shrink-0" />
+      <div class="flex-1">
+        <h2 class="font-display text-lg font-bold text-ink">
+          Download Source Bundle (.zip) &amp; Run Guides
+        </h2>
+        <p class="mt-0.5 text-xs text-muted">
+          Download a clean ZIP of the full ArthaPaper source tree (excludes <code class="font-mono text-ink">.env</code> secrets, <code class="font-mono text-ink">node_modules</code>, and build artifacts) to extract and run locally in <strong>1 terminal</strong> with local PostgreSQL (<code class="font-mono text-ink">npm run dev</code>), or <strong>2 terminals</strong> if tunneling Cloud SQL via Auth Proxy.
+        </p>
+        <div class="mt-4 flex flex-wrap gap-3">
+          <button
+            type="button"
+            (click)="downloadFile('/api/exports/source-zip', 'arthapaper-source.zip')"
+            class="inline-flex items-center gap-2 rounded-lg bg-accent px-4 py-2 text-xs font-semibold text-white hover:opacity-90 transition-opacity"
+          >
+            <lucide-icon [img]="DownloadIcon" class="h-3.5 w-3.5" />
+            Download Project ZIP (.zip)
+          </button>
+          <button
+            type="button"
+            (click)="downloadFile('/api/exports/doc/HOW_TO_RUN.md?download=1', 'HOW_TO_RUN.md')"
+            class="inline-flex items-center gap-2 rounded-lg border border-line bg-subtle px-4 py-2 text-xs font-semibold text-ink hover:bg-line transition-colors"
+          >
+            <lucide-icon [img]="DownloadIcon" class="h-3.5 w-3.5" />
+            HOW_TO_RUN.md
+          </button>
+          <button
+            type="button"
+            (click)="downloadFile('/api/exports/doc/ARCHITECTURE.md?download=1', 'ARCHITECTURE.md')"
+            class="inline-flex items-center gap-2 rounded-lg border border-line bg-subtle px-4 py-2 text-xs font-semibold text-ink hover:bg-line transition-colors"
+          >
+            <lucide-icon [img]="DownloadIcon" class="h-3.5 w-3.5" />
+            ARCHITECTURE.md
+          </button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- PostgreSQL Ledger & MSSQL Exporter -->
+  <section class="rounded-xl border border-line bg-surface p-6">
+    <div class="flex items-start gap-3">
+      <lucide-icon [img]="DatabaseIcon" class="mt-0.5 h-5 w-5 text-accent shrink-0" />
+      <div class="flex-1">
+        <h2 class="font-display text-lg font-bold text-ink">PostgreSQL Ledger &amp; MSSQL Sync Exporter</h2>
+        <p class="mt-0.5 text-xs text-muted">
+          Active database: <code class="font-mono text-ink">{{ dbPath }}</code>. All accounts, encrypted credentials, trades, alerts, watchlists, playbook notes, and routines are stored in PostgreSQL. Download the optional T-SQL DDL schema and Python <code class="font-mono">pyodbc</code> script if you want a local SQL Server backup.
+        </p>
+        <div class="mt-4 flex flex-wrap gap-3">
+          <button
+            type="button"
+            (click)="downloadFile('/api/exports/schema?download=1', 'mssql_schema.sql')"
+            class="inline-flex items-center gap-2 rounded-lg bg-accent px-4 py-2 text-xs font-semibold text-white hover:opacity-90 transition-opacity"
+          >
+            <lucide-icon [img]="DownloadIcon" class="h-3.5 w-3.5" />
+            Download mssql_schema.sql
+          </button>
+          <button
+            type="button"
+            (click)="downloadFile('/api/exports/exporter?download=1', 'mssql_sync_exporter.py')"
+            class="inline-flex items-center gap-2 rounded-lg border border-line bg-subtle px-4 py-2 text-xs font-semibold text-ink hover:bg-line transition-colors"
+          >
+            <lucide-icon [img]="DownloadIcon" class="h-3.5 w-3.5" />
+            Download mssql_sync_exporter.py
+          </button>
+        </div>
+        <div class="mt-4 flex items-start gap-2 rounded-lg bg-subtle/50 p-3 text-xs text-muted">
+          <lucide-icon [img]="CheckCircle2Icon" class="mt-0.5 h-4 w-4 shrink-0 text-gain" />
+          <span>
+            PostgreSQL (Cloud SQL) is your single persistent database across deployments and restarts. Every user-owned table is isolated by <code class="font-mono text-ink">user_id</code>.
+          </span>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>

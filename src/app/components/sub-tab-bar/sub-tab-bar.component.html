@@ -1,0 +1,17 @@
+<div class="mb-4 flex items-center gap-1 overflow-x-auto border-b border-line">
+  @for (t of tabs; track t.id) {
+    <button
+      type="button"
+      (click)="select(t.id)"
+      class="relative px-3.5 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 border-b-2 -mb-px"
+      [ngClass]="t.id === active ? 'border-accent text-accent' : 'border-transparent text-muted hover:text-ink'"
+    >
+      <span>{{ t.label }}</span>
+      @if (t.count !== undefined && t.count !== null) {
+        <span class="ml-1.5 font-mono tabular-nums text-[11px] opacity-75">
+          {{ t.count }}
+        </span>
+      }
+    </button>
+  }
+</div>

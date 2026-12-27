@@ -1,0 +1,451 @@
+<div class="space-y-5">
+  <!-- Header & Mode Switch -->
+  <section class="rounded-xl border border-line bg-surface p-5">
+    <div class="flex flex-wrap items-center justify-between gap-4">
+      <div>
+        <h2 class="font-display text-lg font-bold text-ink">
+          Python Strategy Studio &amp; Engine Scripts
+        </h2>
+        <p class="mt-0.5 text-xs text-muted">
+          Write, edit, and backtest your own custom Python intraday strategies inside an AST-validated sandbox, or inspect all built-in engine scripts.
+        </p>
+      </div>
+      <div class="inline-flex rounded-lg border border-line bg-canvas p-1 text-xs">
+        <button
+          type="button"
+          (click)="subMode = 'custom'"
+          class="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-medium transition-colors whitespace-nowrap"
+          [ngClass]="subMode === 'custom' ? 'bg-accent text-white' : 'text-muted hover:text-ink'"
+        >
+          <lucide-icon [img]="Code2Icon" class="h-3.5 w-3.5" />
+          My Custom Strategies ({{ strategies.length }})
+        </button>
+        <button
+          type="button"
+          (click)="subMode = 'builtin'"
+          class="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-medium transition-colors whitespace-nowrap"
+          [ngClass]="subMode === 'builtin' ? 'bg-accent text-white' : 'text-muted hover:text-ink'"
+        >
+          <lucide-icon [img]="FileCode2Icon" class="h-3.5 w-3.5" />
+          Built-in Python Scripts ({{ scripts.length }})
+        </button>
+      </div>
+    </div>
+  </section>
+
+  @if (subMode === 'custom') {
+    <div class="grid grid-cols-1 gap-5 lg:grid-cols-12">
+      <!-- Saved Custom Strategies Sidebar List -->
+      <aside class="lg:col-span-4 space-y-4">
+        <div class="rounded-xl border border-line bg-surface p-4">
+          <div class="flex items-center justify-between gap-2 pb-3 border-b border-line">
+            <span class="text-xs font-semibold text-ink">Saved Strategies (PostgreSQL)</span>
+            <button
+              type="button"
+              (click)="handleNewDraft()"
+              class="inline-flex items-center gap-1 rounded-md bg-accent px-2.5 py-1 text-xs font-semibold text-white hover:opacity-90 transition-opacity whitespace-nowrap"
+            >
+              <lucide-icon [img]="PlusIcon" class="h-3.5 w-3.5" />
+              New Script
+            </button>
+          </div>
+
+          @if (loadingList) {
+            <div class="py-8 text-center text-xs text-muted">Loading your Python strategies…</div>
+          } @else if (strategies.length === 0) {
+            <div class="py-6 text-center space-y-2">
+              <p class="text-xs text-muted">
+                No saved Python scripts yet. Edit the starter strategy on the right and click Save Strategy.
+              </p>
+            </div>
+          } @else {
+            <div class="mt-3 space-y-2 max-h-[460px] overflow-y-auto pr-1">
+              @for (s of strategies; track s.id) {
+                @let isSelected = selectedId === s.id;
+                @let lastMetrics = s.last_result?.metrics;
+                <div
+                  class="rounded-lg border p-3 transition-colors"
+                  [ngClass]="isSelected ? 'border-accent bg-accent/5' : 'border-line bg-canvas hover:bg-subtle/60'"
+                >
+                  <div class="flex items-start justify-between gap-2">
+                    <button
+                      type="button"
+                      (click)="handleSelectStrategy(s)"
+                      class="min-w-0 flex-1 text-left"
+                    >
+                      <div class="font-semibold text-xs text-ink truncate">{{ s.name }}</div>
+                      <div class="mt-0.5 text-[11px] font-mono text-muted">
+                        Default: {{ s.symbol_default }}
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      (click)="handleDelete(s.id, s.name)"
+                      class="p-1 text-muted hover:text-loss shrink-0"
+                      title="Delete strategy"
+                    >
+                      <lucide-icon [img]="Trash2Icon" class="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                  @if (lastMetrics; as lm) {
+                    <div class="mt-2 pt-2 border-t border-line/60 flex items-center justify-between text-[11px] font-mono tabular-nums">
+                      <span class="text-muted">
+                        {{ s.last_result?.symbol || s.symbol_default }} · {{ lm.total_trades }}t
+                      </span>
+                      <span [ngClass]="lm.net_pnl >= 0 ? 'text-gain font-semibold' : 'text-loss font-semibold'">
+                        {{ lm.net_pnl | inr }} ({{ lm.win_rate }}%)
+                      </span>
+                    </div>
+                  }
+                </div>
+              }
+            </div>
+          }
+        </div>
+
+        <div class="rounded-xl border border-line bg-surface p-4 text-xs space-y-2">
+          <div class="flex items-center gap-1.5 font-semibold text-ink">
+            <lucide-icon [img]="ShieldCheckIcon" class="h-4 w-4 text-gain shrink-0" />
+            Sandbox Rules &amp; Helpers
+          </div>
+          <p class="text-muted leading-relaxed">
+            Scripts execute in a read-only AST sandbox with database/broker env vars stripped and strict CPU timeouts.
+          </p>
+          <div class="rounded-md bg-canvas border border-line p-2.5 font-mono text-[11px] text-ink space-y-1">
+            <div><span class="text-muted">Signature:</span> def evaluate(candles, params)</div>
+            <div><span class="text-muted">Helpers:</span> ema, rsi, vwap, atr, adx, classify_regime</div>
+            <div><span class="text-muted">Modules:</span> math, statistics, collections, datetime, itertools, functools, common</div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Code Editor + Backtest Runner -->
+      <div class="lg:col-span-8 space-y-5">
+        <section class="rounded-xl border border-line bg-surface p-5 space-y-4">
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div class="sm:col-span-2">
+              <label class="block text-[11px] text-muted mb-1">Strategy Name</label>
+              <input
+                type="text"
+                [(ngModel)]="name"
+                placeholder="e.g. VWAP + EMA9 Pullback"
+                class="w-full rounded-lg border border-line bg-canvas px-3 py-1.5 text-xs text-ink"
+              />
+            </div>
+            <div>
+              <label class="block text-[11px] text-muted mb-1">Default NSE Symbol</label>
+              <select
+                [ngModel]="symbolDefault"
+                (ngModelChange)="onDefaultSymbolChange($event)"
+                class="w-full rounded-lg border border-line bg-canvas px-3 py-1.5 text-xs font-mono text-ink"
+              >
+                @for (u of overview.universe; track u.symbol) {
+                  <option [value]="u.symbol">{{ u.symbol }}</option>
+                }
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-[11px] text-muted mb-1">Notes / Hypothesis</label>
+            <input
+              type="text"
+              [(ngModel)]="description"
+              placeholder="Optional description of entry/exit logic"
+              class="w-full rounded-lg border border-line bg-canvas px-3 py-1.5 text-xs text-ink"
+            />
+          </div>
+
+          <div>
+            <div class="flex items-center justify-between mb-1">
+              <label class="text-[11px] font-medium text-muted">
+                Python Script ({{ codeLineCount }} lines)
+              </label>
+              <span class="text-[11px] font-mono text-muted">
+                {{ selectedId ? ('Editing Saved Strategy #' + selectedId) : 'Unsaved Draft' }}
+              </span>
+            </div>
+            <textarea
+              [(ngModel)]="code"
+              spellcheck="false"
+              rows="16"
+              class="w-full rounded-lg border border-line bg-[#121316] p-3.5 font-mono text-xs leading-relaxed text-[#ececef] focus:border-accent focus:outline-none"
+            ></textarea>
+          </div>
+
+          @if (validationErrors.length > 0) {
+            <div class="rounded-lg border border-loss/40 bg-loss/10 p-3 text-xs text-loss space-y-1">
+              <div class="flex items-center gap-1.5 font-semibold">
+                <lucide-icon [img]="AlertTriangleIcon" class="h-4 w-4 shrink-0" />
+                Python Validation / Execution Error
+              </div>
+              @for (errMsg of validationErrors; track $index) {
+                <div class="font-mono text-[11px] whitespace-pre-wrap">{{ errMsg }}</div>
+              }
+            </div>
+          }
+
+          <!-- Simulation Run Parameters -->
+          <div class="grid grid-cols-2 gap-3 rounded-lg border border-line bg-canvas p-3 sm:grid-cols-5">
+            <div>
+              <label class="block text-[11px] text-muted mb-1">Test Stock</label>
+              <select
+                [(ngModel)]="runSymbol"
+                class="w-full rounded-md border border-line bg-surface px-2.5 py-1.5 text-xs font-mono text-ink"
+              >
+                @for (u of overview.universe; track u.symbol) {
+                  <option [value]="u.symbol">{{ u.symbol }}</option>
+                }
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] text-muted mb-1">Market Scenario</label>
+              <select
+                [(ngModel)]="runScenario"
+                class="w-full rounded-md border border-line bg-surface px-2.5 py-1.5 text-xs text-ink"
+              >
+                @for (sc of overview.scenarios; track sc.id) {
+                  <option [value]="sc.id">{{ sc.label }}</option>
+                }
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] text-muted mb-1">Capital (INR)</label>
+              <input
+                type="number"
+                min="500"
+                [(ngModel)]="capital"
+                class="w-full rounded-md border border-line bg-surface px-2.5 py-1.5 text-xs font-mono tabular-nums text-ink"
+              />
+            </div>
+            <div>
+              <label class="block text-[11px] text-muted mb-1">MIS Leverage</label>
+              <select
+                [(ngModel)]="leverage"
+                class="w-full rounded-md border border-line bg-surface px-2.5 py-1.5 text-xs font-mono text-ink"
+              >
+                @for (lev of [1, 2, 3, 4, 5]; track lev) {
+                  <option [ngValue]="lev">{{ lev }}x MIS</option>
+                }
+              </select>
+            </div>
+            <div class="flex items-end pb-1">
+              <label class="inline-flex items-center gap-2 text-xs text-ink cursor-pointer">
+                <input type="checkbox" [(ngModel)]="trailing" class="rounded border-line" />
+                Trailing SL
+              </label>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex flex-wrap gap-2">
+              <button
+                type="button"
+                [disabled]="saving || running"
+                (click)="handleSave()"
+                class="inline-flex items-center gap-1.5 rounded-lg border border-line bg-subtle px-3.5 py-2 text-xs font-semibold text-ink hover:bg-line disabled:opacity-60 transition-colors"
+              >
+                <lucide-icon [img]="SaveIcon" class="h-3.5 w-3.5" />
+                {{ saving ? 'Validating & Saving…' : selectedId ? 'Save Changes' : 'Save Strategy' }}
+              </button>
+              <button
+                type="button"
+                [disabled]="running || saving"
+                (click)="handlePreviewRun()"
+                class="inline-flex items-center gap-1.5 rounded-lg border border-accent px-3.5 py-2 text-xs font-semibold text-accent hover:bg-accent/10 disabled:opacity-60 transition-colors"
+              >
+                <lucide-icon [img]="PlayIcon" class="h-3.5 w-3.5" />
+                {{ running ? 'Running Python…' : 'Test Run (Preview)' }}
+              </button>
+              <button
+                type="button"
+                [disabled]="running || saving"
+                (click)="handleSaveAndRun()"
+                class="inline-flex items-center gap-1.5 rounded-lg bg-accent px-4 py-2 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-60 transition-opacity"
+              >
+                <lucide-icon [img]="CheckCircle2Icon" class="h-3.5 w-3.5" />
+                Save &amp; Backtest
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Backtest Results & Equity Curve -->
+        @if (runResult && runResult.valid && runResult.metrics; as m) {
+          <section class="rounded-xl border border-line bg-surface p-5 space-y-5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h3 class="font-display text-base font-bold text-ink">
+                Simulated Paper Output — {{ runResult.symbol }}
+              </h3>
+              <span class="text-xs font-mono text-muted">
+                {{ runResult.signal_count ?? 0 }} signal bars evaluated · NSE MIS fees applied
+              </span>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3 sm:grid-cols-5">
+              <div class="rounded-lg border border-line bg-canvas p-3">
+                <div class="text-[11px] text-muted">Net P&amp;L</div>
+                <div class="mt-1 text-base font-mono font-bold tabular-nums" [ngClass]="m.net_pnl >= 0 ? 'text-gain' : 'text-loss'">
+                  {{ m.net_pnl | inr }}
+                </div>
+              </div>
+              <div class="rounded-lg border border-line bg-canvas p-3">
+                <div class="text-[11px] text-muted">Win Rate</div>
+                <div class="mt-1 text-base font-mono font-bold tabular-nums text-ink">{{ m.win_rate }}%</div>
+              </div>
+              <div class="rounded-lg border border-line bg-canvas p-3">
+                <div class="text-[11px] text-muted">Trades (W/L)</div>
+                <div class="mt-1 text-base font-mono font-bold tabular-nums text-ink">
+                  {{ m.total_trades }} ({{ m.wins }}/{{ m.losses }})
+                </div>
+              </div>
+              <div class="rounded-lg border border-line bg-canvas p-3">
+                <div class="text-[11px] text-muted">NSE Charges</div>
+                <div class="mt-1 text-base font-mono font-bold tabular-nums text-ink">{{ m.total_charges | inr }}</div>
+              </div>
+              <div class="rounded-lg border border-line bg-canvas p-3">
+                <div class="text-[11px] text-muted">Profit Factor / Max DD</div>
+                <div class="mt-1 text-sm font-mono font-bold tabular-nums text-ink">
+                  {{ m.profit_factor }}x · {{ m.max_drawdown | inr }}
+                </div>
+              </div>
+            </div>
+
+            @if (runResult.equity_curve && runResult.equity_curve.length > 1) {
+              @let eq = equitySvg;
+              <div class="h-56 w-full rounded-lg border border-line bg-canvas p-3 flex flex-col">
+                <div class="flex justify-between font-mono text-[10px] text-muted">
+                  <span>High {{ eq.maxVal | inr:0 }}</span>
+                  <span>Low {{ eq.minVal | inr:0 }}</span>
+                </div>
+                <svg viewBox="0 0 640 175" class="w-full flex-1 overflow-visible">
+                  <svg:line x1="14" [attr.y1]="eq.zeroY" x2="626" [attr.y2]="eq.zeroY" stroke="var(--border-line)" stroke-dasharray="4 4" />
+                  @if (eq.area) {
+                    <svg:path [attr.d]="eq.area" fill="var(--brand-accent)" fill-opacity="0.14" />
+                  }
+                  @if (eq.line) {
+                    <svg:path [attr.d]="eq.line" fill="none" stroke="var(--brand-accent)" stroke-width="2" />
+                  }
+                </svg>
+              </div>
+            }
+
+            @if (runResult.stdout) {
+              <div class="rounded-lg border border-line bg-[#121316] p-3 text-xs">
+                <div class="flex items-center gap-1.5 text-[#8c919b] mb-1.5 font-mono text-[11px]">
+                  <lucide-icon [img]="TerminalIcon" class="h-3.5 w-3.5" />
+                  Captured print() Output
+                </div>
+                <pre class="whitespace-pre-wrap font-mono text-[11px] text-[#2ebd85] max-h-40 overflow-y-auto">{{ runResult.stdout }}</pre>
+              </div>
+            }
+
+            @if (runResult.trades && runResult.trades.length > 0) {
+              <div class="overflow-x-auto">
+                <table class="w-full text-left text-xs">
+                  <thead class="border-b border-line text-[11px] text-muted">
+                    <tr>
+                      <th class="py-2 pr-3 font-medium">Side</th>
+                      <th class="py-2 pr-3 font-medium">Entry → Exit</th>
+                      <th class="py-2 pr-3 font-medium text-right">Qty</th>
+                      <th class="py-2 pr-3 font-medium text-right">Charges</th>
+                      <th class="py-2 pr-3 font-medium text-right">Net P&amp;L</th>
+                      <th class="py-2 pr-3 font-medium">Exit</th>
+                      <th class="py-2 font-medium">Python Signal Reason</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-line/60 font-mono tabular-nums">
+                    @for (t of runResult.trades; track $index) {
+                      <tr class="hover:bg-subtle/40">
+                        <td class="py-2 pr-3 font-semibold" [ngClass]="t.direction === 'BUY' ? 'text-gain' : 'text-loss'">
+                          {{ t.direction }}
+                        </td>
+                        <td class="py-2 pr-3 text-ink">
+                          ₹{{ t.entry_price.toFixed(2) }} → ₹{{ t.exit_price.toFixed(2) }}
+                          <div class="text-[10px] text-muted">{{ t.entry_time }} – {{ t.exit_time }}</div>
+                        </td>
+                        <td class="py-2 pr-3 text-right text-ink">{{ t.qty }}</td>
+                        <td class="py-2 pr-3 text-right text-muted">{{ t.total_charges | inr }}</td>
+                        <td class="py-2 pr-3 text-right font-semibold" [ngClass]="t.net_pnl >= 0 ? 'text-gain' : 'text-loss'">
+                          {{ t.net_pnl | inr }}
+                        </td>
+                        <td class="py-2 pr-3 text-[11px] text-muted">{{ t.exit_reason }}</td>
+                        <td class="py-2 font-sans text-[11px] text-muted">{{ t.reason }}</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            }
+          </section>
+        }
+      </div>
+    </div>
+  } @else {
+    <!-- Built-in /python/*.py Read-Only Script Viewer -->
+    <div class="grid grid-cols-1 gap-5 lg:grid-cols-12">
+      <aside class="lg:col-span-4 rounded-xl border border-line bg-surface p-4 space-y-2">
+        <div class="pb-2 border-b border-line text-xs font-semibold text-ink">
+          Repository Scripts (/python/*.py)
+        </div>
+        @if (loadingScripts) {
+          <div class="py-8 text-center text-xs text-muted">Loading engine scripts…</div>
+        } @else {
+          <div class="space-y-1.5">
+            @for (sc of scripts; track sc.filename) {
+              @let active = activeBuiltin?.filename === sc.filename;
+              <button
+                type="button"
+                (click)="selectedScriptFile = sc.filename"
+                class="w-full rounded-lg border p-3 text-left transition-colors"
+                [ngClass]="active ? 'border-accent bg-accent/5' : 'border-line bg-canvas hover:bg-subtle/60'"
+              >
+                <div class="flex items-center justify-between gap-2">
+                  <span class="font-mono text-xs font-semibold text-ink">{{ sc.filename }}</span>
+                  <span class="text-[10px] font-mono text-muted">{{ sc.lines }} lines</span>
+                </div>
+                <div class="mt-0.5 text-[11px] font-medium text-accent">{{ sc.title }}</div>
+                <p class="mt-1 text-[11px] text-muted line-clamp-2">{{ sc.description }}</p>
+              </button>
+            }
+          </div>
+        }
+      </aside>
+
+      <section class="lg:col-span-8 rounded-xl border border-line bg-surface p-5 space-y-4">
+        @if (activeBuiltin; as ab) {
+          <div class="flex flex-wrap items-start justify-between gap-3 border-b border-line pb-3">
+            <div>
+              <div class="flex items-center gap-2">
+                <h3 class="font-mono text-sm font-bold text-ink">python/{{ ab.filename }}</h3>
+                <span class="rounded border border-line px-1.5 py-0.5 text-[10px] font-mono uppercase text-muted">
+                  Read-Only
+                </span>
+              </div>
+              <p class="mt-1 text-xs text-muted">{{ ab.description }}</p>
+            </div>
+            <button
+              type="button"
+              (click)="copyBuiltinCode()"
+              class="inline-flex items-center gap-1.5 rounded-lg border border-line bg-subtle px-3 py-1.5 text-xs font-medium text-ink hover:bg-line transition-colors"
+            >
+              <lucide-icon [img]="CopyIcon" class="h-3.5 w-3.5" />
+              Copy Source
+            </button>
+          </div>
+
+          <div class="max-h-[620px] overflow-auto rounded-lg border border-line bg-[#121316] p-4 font-mono text-[11.5px] leading-relaxed text-[#ececef]">
+            @for (line of activeBuiltinLines; track $index) {
+              <div class="flex gap-4">
+                <span class="w-8 shrink-0 select-none text-right text-[#6b707a] tabular-nums">{{ $index + 1 }}</span>
+                <span class="whitespace-pre text-[#ececef]">{{ line || ' ' }}</span>
+              </div>
+            }
+          </div>
+        } @else {
+          <div class="py-12 text-center text-xs text-muted">Select a Python engine script to view source.</div>
+        }
+      </section>
+    </div>
+  }
+</div>

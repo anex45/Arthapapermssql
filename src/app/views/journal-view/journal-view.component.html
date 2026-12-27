@@ -1,0 +1,265 @@
+@if (!data) {
+  <div class="rounded-xl border border-line bg-surface p-10 text-center text-sm text-muted">
+    Loading PostgreSQL trade journal…
+  </div>
+} @else {
+  <div class="space-y-6">
+    <!-- Open Positions -->
+    <section class="rounded-xl border border-line bg-surface">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-4">
+        <div>
+          <h2 class="font-display text-base font-semibold text-ink">
+            Open Paper Positions ({{ data.positions.length }})
+          </h2>
+          <p class="text-xs text-muted">
+            Protected by automated breakeven lock, trailing stops, and 3:15 PM IST MIS square-off
+          </p>
+        </div>
+        @if (data.positions.length > 0) {
+          <button
+            type="button"
+            (click)="squareOffAllRequest.emit()"
+            class="rounded-lg border border-loss/40 bg-loss/10 px-3 py-1.5 text-xs font-semibold text-loss hover:bg-loss/20 transition-colors"
+          >
+            Square Off All
+          </button>
+        }
+      </div>
+
+      @if (data.positions.length === 0) {
+        <div class="px-5 py-8 text-center text-sm text-muted">No open paper positions.</div>
+      } @else {
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-sm">
+            <thead>
+              <tr class="border-b border-line text-xs text-muted">
+                <th class="px-5 py-3 font-medium">Stock</th>
+                <th class="px-4 py-3 font-medium">Side</th>
+                <th class="px-4 py-3 font-medium text-right">Entry</th>
+                <th class="px-4 py-3 font-medium text-right">LTP</th>
+                <th class="px-4 py-3 font-medium text-right">SL / Target</th>
+                <th class="px-4 py-3 font-medium text-right">MFE / MAE</th>
+                <th class="px-5 py-3 font-medium text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-line">
+              @for (p of data.positions; track p.id) {
+                <tr class="hover:bg-subtle/50">
+                  <td class="px-5 py-3">
+                    <div class="font-medium text-ink">{{ p.symbol }}</div>
+                    <div class="text-xs text-muted">{{ p.strategy_tag }}</div>
+                  </td>
+                  <td class="px-4 py-3 font-mono text-xs">
+                    <span [ngClass]="p.direction === 'BUY' ? 'text-gain font-semibold' : 'text-loss font-semibold'">
+                      {{ p.direction }}
+                    </span>
+                    ×{{ p.qty }}
+                  </td>
+                  <td class="px-4 py-3 text-right font-mono tabular-nums">{{ p.entry_price.toFixed(2) }}</td>
+                  <td class="px-4 py-3 text-right font-mono tabular-nums">{{ p.current_price.toFixed(2) }}</td>
+                  <td class="px-4 py-3 text-right font-mono text-xs tabular-nums">
+                    <span class="text-loss">{{ p.stop_loss.toFixed(2) }}</span> /
+                    <span class="text-gain">{{ p.target_price.toFixed(2) }}</span>
+                    @if (p.breakeven_locked) {
+                      <div class="text-[10px] text-accent">BE Locked</div>
+                    }
+                  </td>
+                  <td class="px-4 py-3 text-right font-mono text-xs tabular-nums">
+                    <span class="text-gain">+{{ p.mfe.toFixed(0) }}</span> /
+                    <span class="text-loss">{{ p.mae.toFixed(0) }}</span>
+                  </td>
+                  <td class="px-5 py-3 text-right">
+                    <button
+                      type="button"
+                      (click)="handleClosePosition(p.id, p.symbol)"
+                      class="text-xs font-medium text-loss hover:underline"
+                    >
+                      Exit Now
+                    </button>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </section>
+
+    <!-- Analytics Split: Equity Curve + Time-of-Day Heatmap -->
+    <section class="grid grid-cols-1 gap-6 lg:grid-cols-2">
+      <div class="rounded-xl border border-line bg-surface p-5">
+        <div class="flex items-start justify-between gap-2">
+          <div>
+            <h3 class="font-display text-base font-semibold text-ink">Intraday Equity Curve</h3>
+            <p class="text-xs text-muted">Net realized P&amp;L curve after all NSE fees &amp; slippage</p>
+          </div>
+          <span class="font-mono text-xs font-semibold tabular-nums text-accent">
+            {{ data.stats.realized_net | inr }}
+          </span>
+        </div>
+
+        @let eq = equitySvg;
+        <div class="mt-4 h-60 w-full rounded-lg border border-line bg-canvas/50 p-3 flex flex-col justify-between">
+          @if (eq.points.length === 0) {
+            <div class="flex-1 flex items-center justify-center text-xs text-muted">
+              Close at least one trade to plot your equity progression.
+            </div>
+          } @else {
+            <div class="flex justify-between font-mono text-[10px] text-muted">
+              <span>Max {{ eq.maxVal | inr:0 }}</span>
+              <span>Min {{ eq.minVal | inr:0 }}</span>
+            </div>
+            <svg viewBox="0 0 520 190" class="w-full flex-1 overflow-visible">
+              <svg:line
+                x1="16"
+                [attr.y1]="eq.zeroY"
+                x2="504"
+                [attr.y2]="eq.zeroY"
+                stroke="var(--border-line)"
+                stroke-dasharray="4 4"
+              />
+              @if (eq.areaPath) {
+                <svg:path [attr.d]="eq.areaPath" fill="var(--brand-accent)" fill-opacity="0.14" />
+              }
+              @if (eq.linePath) {
+                <svg:path
+                  [attr.d]="eq.linePath"
+                  fill="none"
+                  stroke="var(--brand-accent)"
+                  stroke-width="2.2"
+                  stroke-linejoin="round"
+                  stroke-linecap="round"
+                />
+              }
+              @for (pt of eq.points; track pt.label) {
+                <svg:circle [attr.cx]="pt.x" [attr.cy]="pt.y" r="3.5" fill="var(--brand-accent)">
+                  <svg:title>{{ pt.label }}: ₹{{ pt.equity.toFixed(2) }}</svg:title>
+                </svg:circle>
+              }
+            </svg>
+          }
+        </div>
+      </div>
+
+      <div class="rounded-xl border border-line bg-surface p-5">
+        <h3 class="font-display text-base font-semibold text-ink">Time-of-Day Performance</h3>
+        <p class="text-xs text-muted">Net P&amp;L bucketed by entry window (IST)</p>
+        <div class="mt-4 h-60 rounded-lg border border-line bg-canvas/50 p-4 flex flex-col justify-end">
+          @if (data.heatmap.length === 0) {
+            <div class="flex-1 flex items-center justify-center text-xs text-muted">
+              No bucketed trade data yet.
+            </div>
+          } @else {
+            <div class="flex-1 grid gap-2 items-end" [style.gridTemplateColumns]="'repeat(' + data.heatmap.length + ', minmax(0, 1fr))'">
+              @for (h of data.heatmap; track h.bucket) {
+                <div class="flex h-full flex-col items-center justify-end gap-1.5">
+                  <span
+                    class="font-mono text-[10px] tabular-nums"
+                    [ngClass]="h.net_pnl >= 0 ? 'text-gain' : 'text-loss'"
+                  >
+                    {{ h.net_pnl | inr:0 }}
+                  </span>
+                  <div class="w-full max-w-[38px] flex-1 flex items-end">
+                    <div
+                      class="w-full rounded-t transition-all"
+                      [ngClass]="h.net_pnl >= 0 ? 'bg-gain' : 'bg-loss'"
+                      [style.height.%]="heatmapHeightPct(h.net_pnl)"
+                      [title]="h.bucket + ': ' + h.trades + ' trades, win rate ' + h.win_rate + '%'"
+                    ></div>
+                  </div>
+                  <span class="font-mono text-[10px] text-muted truncate max-w-full">{{ h.bucket }}</span>
+                </div>
+              }
+            </div>
+          }
+        </div>
+      </div>
+    </section>
+
+    <!-- Closed Trade Ledger -->
+    <section class="rounded-xl border border-line bg-surface">
+      <div class="flex items-center justify-between border-b border-line px-5 py-4">
+        <h3 class="font-display text-base font-semibold text-ink">
+          Closed Paper Trade Ledger ({{ data.trades.length }})
+        </h3>
+        <span class="font-mono text-xs tabular-nums text-muted">
+          Win Rate {{ data.stats.win_rate }}% · Total Fees {{ data.stats.total_charges | inr }}
+        </span>
+      </div>
+
+      @if (data.trades.length === 0) {
+        <div class="px-5 py-10 text-center text-sm text-muted">
+          No closed trades yet. Run a Goal Plan or step the Replay Terminal to record fee-accurate trades in PostgreSQL.
+        </div>
+      } @else {
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-sm">
+            <thead>
+              <tr class="border-b border-line text-xs text-muted">
+                <th class="px-5 py-3 font-medium">Stock</th>
+                <th class="px-4 py-3 font-medium">Side</th>
+                <th class="px-4 py-3 font-medium text-right">Entry → Exit</th>
+                <th class="px-4 py-3 font-medium text-right">Gross</th>
+                <th class="px-4 py-3 font-medium text-right">Charges</th>
+                <th class="px-4 py-3 font-medium text-right">Net P&amp;L</th>
+                <th class="px-4 py-3 font-medium">Exit Reason</th>
+                <th class="px-5 py-3 font-medium text-right">Details</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-line">
+              @for (t of data.trades; track t.id) {
+                <tr class="hover:bg-subtle/50">
+                  <td class="px-5 py-3">
+                    <div class="font-medium text-ink">{{ t.symbol }}</div>
+                    <div class="text-xs text-muted">{{ t.strategy_tag }}</div>
+                  </td>
+                  <td class="px-4 py-3 font-mono text-xs">{{ t.direction }} ×{{ t.qty }}</td>
+                  <td class="px-4 py-3 text-right font-mono text-xs tabular-nums">
+                    {{ t.entry_price.toFixed(2) }} → {{ t.exit_price.toFixed(2) }}
+                  </td>
+                  <td class="px-4 py-3 text-right font-mono text-xs tabular-nums">{{ t.gross_pnl | inr }}</td>
+                  <td class="px-4 py-3 text-right font-mono text-xs tabular-nums text-warn">
+                    -{{ t.total_charges | inr }}
+                  </td>
+                  <td
+                    class="px-4 py-3 text-right font-mono font-semibold tabular-nums"
+                    [ngClass]="t.net_pnl >= 0 ? 'text-gain' : 'text-loss'"
+                  >
+                    {{ t.net_pnl >= 0 ? '+' : '' }}{{ t.net_pnl | inr }}
+                  </td>
+                  <td class="px-4 py-3 font-mono text-xs text-muted">{{ t.exit_reason }}</td>
+                  <td class="px-5 py-3 text-right">
+                    <button
+                      type="button"
+                      (click)="toggleTrade(t.id)"
+                      class="text-xs font-medium text-accent hover:underline"
+                    >
+                      {{ expandedTradeId === t.id ? 'Hide' : 'Breakdown' }}
+                    </button>
+                  </td>
+                </tr>
+                @if (expandedTradeId === t.id) {
+                  <tr class="bg-subtle/40">
+                    <td colspan="8" class="px-5 py-3 text-xs">
+                      <div class="grid grid-cols-2 gap-2 font-mono tabular-nums sm:grid-cols-6">
+                        <span>Brok: ₹{{ t.brokerage.toFixed(2) }}</span>
+                        <span>STT: ₹{{ t.stt.toFixed(2) }}</span>
+                        <span>Exch: ₹{{ t.exchange_txn.toFixed(2) }}</span>
+                        <span>GST: ₹{{ t.gst.toFixed(2) }}</span>
+                        <span>Stamp/SEBI: ₹{{ (t.stamp_duty + t.sebi).toFixed(2) }}</span>
+                        <span>Slip: ₹{{ t.slippage.toFixed(2) }}</span>
+                      </div>
+                      @if (t.rationale) {
+                        <p class="mt-2 text-muted"><strong class="text-ink">Rationale:</strong> {{ t.rationale }}</p>
+                      }
+                    </td>
+                  </tr>
+                }
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </section>
+  </div>
+}

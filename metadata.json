@@ -1,0 +1,6 @@
+{
+  "name": "arthapaper-msssql",
+  "description": "Goal-driven NSE intraday paper trading workbench with Upstox market data, Telegram two-way bot, Python quantitative strategy engine, candle replay, fee-accurate execution, and risk controls on Microsoft SQL Server (MSSQL).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
