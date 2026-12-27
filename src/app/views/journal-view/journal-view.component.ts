@@ -32,7 +32,6 @@ interface JournalPayload {
   standalone: true,
   imports: [CommonModule, InrPipe],
   templateUrl: './journal-view.component.html',
-  styleUrl: './journal-view.component.css',
 })
 export class JournalViewComponent implements OnInit, OnChanges {
   private readonly api = inject(ApiService);

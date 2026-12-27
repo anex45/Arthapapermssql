@@ -42,7 +42,6 @@ interface PortfolioPayload {
   standalone: true,
   imports: [CommonModule, InrPipe],
   templateUrl: './portfolio-view.component.html',
-  styleUrl: './portfolio-view.component.css',
 })
 export class PortfolioViewComponent implements OnInit, OnChanges {
   private readonly api = inject(ApiService);

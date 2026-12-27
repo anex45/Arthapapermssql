@@ -27,7 +27,6 @@ interface ChallengesPayload {
   standalone: true,
   imports: [CommonModule, LucideAngularModule],
   templateUrl: './challenges-view.component.html',
-  styleUrl: './challenges-view.component.css',
 })
 export class ChallengesViewComponent implements OnInit, OnChanges {
   private readonly api = inject(ApiService);

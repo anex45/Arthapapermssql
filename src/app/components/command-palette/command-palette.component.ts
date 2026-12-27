@@ -50,7 +50,6 @@ interface PaletteAction {
   standalone: true,
   imports: [CommonModule, FormsModule, LucideAngularModule],
   templateUrl: './command-palette.component.html',
-  styleUrl: './command-palette.component.css',
 })
 export class CommandPaletteComponent implements OnChanges {
   readonly SearchIcon = Search;

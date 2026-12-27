@@ -12,7 +12,6 @@ export interface SubTabOption<T extends string = string> {
   standalone: true,
   imports: [CommonModule],
   templateUrl: './sub-tab-bar.component.html',
-  styleUrl: './sub-tab-bar.component.css',
 })
 export class SubTabBarComponent<T extends string = string> {
   @Input({ required: true }) tabs: Array<SubTabOption<T>> = [];

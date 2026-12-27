@@ -7,7 +7,6 @@ import { AlertTriangle, LucideAngularModule, X } from 'lucide-angular';
   standalone: true,
   imports: [CommonModule, LucideAngularModule],
   templateUrl: './confirm-drawer.component.html',
-  styleUrl: './confirm-drawer.component.css',
 })
 export class ConfirmDrawerComponent {
   readonly AlertTriangleIcon = AlertTriangle;

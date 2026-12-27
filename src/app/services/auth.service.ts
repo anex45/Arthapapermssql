@@ -74,8 +74,6 @@ export class AuthService {
       }
     );
     this.api.setAuthToken(res.token);
-    this.authUser.set(res.user);
-    await this.refreshAuthStatus();
     return res.user;
   }
 
@@ -93,8 +91,6 @@ export class AuthService {
       }
     );
     this.api.setAuthToken(res.token);
-    this.authUser.set(res.user);
-    await this.refreshAuthStatus();
     return res.user;
   }
 

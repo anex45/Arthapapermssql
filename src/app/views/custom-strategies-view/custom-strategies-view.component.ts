@@ -89,7 +89,6 @@ interface CustomRunOutput {
   standalone: true,
   imports: [CommonModule, FormsModule, LucideAngularModule, InrPipe],
   templateUrl: './custom-strategies-view.component.html',
-  styleUrl: './custom-strategies-view.component.css',
 })
 export class CustomStrategiesViewComponent implements OnInit {
   private readonly api = inject(ApiService);

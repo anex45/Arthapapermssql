@@ -32,7 +32,6 @@ const ROUTINE_PHASES = ['Pre-Market', 'Live Session', 'Post-Market'];
   standalone: true,
   imports: [CommonModule, FormsModule, LucideAngularModule],
   templateUrl: './playbook-view.component.html',
-  styleUrl: './playbook-view.component.css',
 })
 export class PlaybookViewComponent implements OnInit {
   private readonly api = inject(ApiService);

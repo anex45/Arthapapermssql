@@ -29,7 +29,6 @@ function calcVwap(candles: Candle[]): number[] {
   standalone: true,
   imports: [CommonModule],
   templateUrl: './candle-chart.component.html',
-  styleUrl: './candle-chart.component.css',
 })
 export class CandleChartComponent {
   @Input() candles: Candle[] = [];

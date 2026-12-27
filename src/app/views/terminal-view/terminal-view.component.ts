@@ -12,7 +12,6 @@ import type { Candle, OverviewPayload, PaperPosition } from '../../models/tradin
   standalone: true,
   imports: [CommonModule, FormsModule, LucideAngularModule, CandleChartComponent, InrPipe],
   templateUrl: './terminal-view.component.html',
-  styleUrl: './terminal-view.component.css',
 })
 export class TerminalViewComponent implements OnInit, OnChanges {
   private readonly api = inject(ApiService);

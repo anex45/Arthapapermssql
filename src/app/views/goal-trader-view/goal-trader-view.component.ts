@@ -44,7 +44,6 @@ export interface CapitalProfitRow {
   standalone: true,
   imports: [CommonModule, FormsModule, LucideAngularModule, InrPipe],
   templateUrl: './goal-trader-view.component.html',
-  styleUrl: './goal-trader-view.component.css',
 })
 export class GoalTraderViewComponent implements OnChanges {
   private readonly api = inject(ApiService);

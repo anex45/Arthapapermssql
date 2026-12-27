@@ -117,7 +117,6 @@ const WORKFLOW_STEPS: WorkflowStep[] = [
   standalone: true,
   imports: [CommonModule, LucideAngularModule],
   templateUrl: './workflow-guide.component.html',
-  styleUrl: './workflow-guide.component.css',
 })
 export class WorkflowGuideComponent {
   readonly ArrowRightIcon = ArrowRight;

@@ -34,7 +34,6 @@ interface ReportsPayload {
   standalone: true,
   imports: [CommonModule, FormsModule, LucideAngularModule, InrPipe],
   templateUrl: './reports-view.component.html',
-  styleUrl: './reports-view.component.css',
 })
 export class ReportsViewComponent implements OnInit {
   private readonly api = inject(ApiService);

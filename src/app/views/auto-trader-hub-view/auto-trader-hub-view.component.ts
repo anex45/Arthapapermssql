@@ -84,7 +84,6 @@ const PREDEFINED_STRATEGIES = [
     InrPipe,
   ],
   templateUrl: './auto-trader-hub-view.component.html',
-  styleUrl: './auto-trader-hub-view.component.css',
 })
 export class AutoTraderHubViewComponent implements OnInit, OnChanges {
   private readonly api = inject(ApiService);

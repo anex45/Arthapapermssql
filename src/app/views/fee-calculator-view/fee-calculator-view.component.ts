@@ -23,7 +23,6 @@ interface FeeCalcResult {
   standalone: true,
   imports: [CommonModule, FormsModule, InrPipe],
   templateUrl: './fee-calculator-view.component.html',
-  styleUrl: './fee-calculator-view.component.css',
 })
 export class FeeCalculatorViewComponent implements OnInit, OnDestroy {
   private readonly api = inject(ApiService);

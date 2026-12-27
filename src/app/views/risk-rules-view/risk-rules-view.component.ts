@@ -10,7 +10,6 @@ import type { OverviewPayload } from '../../models/trading.models';
   standalone: true,
   imports: [CommonModule, FormsModule, LucideAngularModule],
   templateUrl: './risk-rules-view.component.html',
-  styleUrl: './risk-rules-view.component.css',
 })
 export class RiskRulesViewComponent implements OnInit, OnChanges {
   private readonly api = inject(ApiService);

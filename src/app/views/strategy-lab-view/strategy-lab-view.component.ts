@@ -55,7 +55,6 @@ interface OptimizeResult {
   standalone: true,
   imports: [CommonModule, FormsModule, InrPipe],
   templateUrl: './strategy-lab-view.component.html',
-  styleUrl: './strategy-lab-view.component.css',
 })
 export class StrategyLabViewComponent implements OnInit {
   private readonly api = inject(ApiService);

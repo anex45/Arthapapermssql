@@ -32,7 +32,6 @@ const COND_LABELS: Record<string, string> = {
   standalone: true,
   imports: [CommonModule, FormsModule, LucideAngularModule, InrPipe],
   templateUrl: './alerts-view.component.html',
-  styleUrl: './alerts-view.component.css',
 })
 export class AlertsViewComponent implements OnInit, OnChanges {
   private readonly api = inject(ApiService);

@@ -62,7 +62,6 @@ interface ArenaPayload {
   standalone: true,
   imports: [CommonModule, FormsModule, LucideAngularModule, InrPipe],
   templateUrl: './coach-arena-view.component.html',
-  styleUrl: './coach-arena-view.component.css',
 })
 export class CoachArenaViewComponent implements OnInit, OnChanges {
   private readonly api = inject(ApiService);

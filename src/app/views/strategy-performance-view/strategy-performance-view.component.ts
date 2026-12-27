@@ -91,7 +91,6 @@ type SortKey = 'net_pnl' | 'win_rate' | 'trades_count' | 'total_charges' | 'avg_
   standalone: true,
   imports: [CommonModule, FormsModule, LucideAngularModule, InrPipe],
   templateUrl: './strategy-performance-view.component.html',
-  styleUrl: './strategy-performance-view.component.css',
 })
 export class StrategyPerformanceViewComponent implements OnInit, OnChanges {
   private readonly api = inject(ApiService);

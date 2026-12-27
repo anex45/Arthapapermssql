@@ -36,7 +36,6 @@ interface TelegramStatus {
   standalone: true,
   imports: [CommonModule, FormsModule, LucideAngularModule],
   templateUrl: './integrations-view.component.html',
-  styleUrl: './integrations-view.component.css',
 })
 export class IntegrationsViewComponent implements OnInit, OnChanges {
   private readonly api = inject(ApiService);

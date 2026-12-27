@@ -8,7 +8,6 @@ import type { AuthUser } from '../../models/trading.models';
   standalone: true,
   imports: [CommonModule, LucideAngularModule],
   templateUrl: './integration-gate-banner.component.html',
-  styleUrl: './integration-gate-banner.component.css',
 })
 export class IntegrationGateBannerComponent {
   readonly KeyRoundIcon = KeyRound;

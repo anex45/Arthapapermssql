@@ -11,7 +11,6 @@ import type { Candle, NavTab, OverviewPayload, PaperPosition, ScannedStock } fro
   standalone: true,
   imports: [CommonModule, LucideAngularModule, CandleChartComponent, InrPipe],
   templateUrl: './overview-view.component.html',
-  styleUrl: './overview-view.component.css',
 })
 export class OverviewViewComponent implements OnInit, OnChanges {
   private readonly api = inject(ApiService);

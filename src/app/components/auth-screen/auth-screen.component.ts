@@ -61,7 +61,6 @@ const STRATEGY_SPECS = [
   standalone: true,
   imports: [CommonModule, FormsModule, LucideAngularModule, WorkflowGuideComponent],
   templateUrl: './auth-screen.component.html',
-  styleUrl: './auth-screen.component.css',
 })
 export class AuthScreenComponent implements OnChanges {
   private readonly authService = inject(AuthService);

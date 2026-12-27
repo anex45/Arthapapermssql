@@ -20,7 +20,6 @@ interface WatchlistRow {
   standalone: true,
   imports: [CommonModule, FormsModule, LucideAngularModule, InrPipe],
   templateUrl: './watchlists-view.component.html',
-  styleUrl: './watchlists-view.component.css',
 })
 export class WatchlistsViewComponent implements OnInit, OnChanges {
   private readonly api = inject(ApiService);

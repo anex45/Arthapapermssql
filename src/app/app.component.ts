@@ -147,7 +147,6 @@ const PALETTE_ITEMS: PaletteNavItem[] = [
     IntegrationsViewComponent,
   ],
   templateUrl: './app.component.html',
-  styleUrl: './app.component.css',
 })
 export class AppComponent implements OnInit, OnDestroy {
   readonly api = inject(ApiService);
