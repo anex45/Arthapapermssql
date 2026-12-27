@@ -364,8 +364,13 @@ export class TradingBll {
     return { replay: getReplayState(), scenarios: REPLAY_SCENARIOS };
   }
 
-  async loadReplay(userId: number, scenario: ReplayScenario, cursor: number) {
-    return loadReplayScenario(scenario, cursor, userId);
+  async loadReplay(
+    userId: number,
+    scenario: ReplayScenario,
+    cursor: number,
+    windowInput?: { market_days?: unknown; start_date?: unknown; end_date?: unknown }
+  ) {
+    return loadReplayScenario(scenario, cursor, userId, windowInput);
   }
 
   async stepReplay(userId: number, bars: number) {

@@ -59,17 +59,19 @@ Configure the single `MSSQL_CONNECTION_STRING` in `.env`:
 
 ---
 
-## 2. Authentication & Signing In Locally (Database + JWT)
+## 2. Single-User Owner Authentication (Database + JWT)
 
-arthapaper-msssql uses native database-backed authentication with industry-standard HS256 JWT tokens:
+arthapaper-msssql is locked to a **single owner account** using HMAC-SHA256 JWT tokens:
 
-1. **Username + Password (Works 100% Offline & Locally):**
-   - Click **Create an account** on `http://localhost:3000`.
-   - Choose any username (at least 3 characters) and password (at least 8 characters).
-   - The first account registered automatically receives the `owner` role with full administrative privileges.
-   - All passwords are securely hashed using `scrypt` with unique random salts and verified with constant-time comparison.
-   - Subsequent requests authenticate with a signed HMAC-SHA256 JWT Bearer token kept in memory and checked against `dbo.revoked_jtis` on every protected request.
-   - Zero external third-party auth dependencies, popups, or cloud redirect domains required.
+1. **Recommended — Server Environment Secrets (Persists Across Resets):**
+   - Set `OWNER_USERNAME`, `OWNER_EMAIL`, and `OWNER_PASSWORD` in `.env` (locally) or in **Settings → Secrets** (when hosted).
+   - When `OWNER_PASSWORD` is configured, public registration is permanently disabled, only that single owner can sign in, and the server automatically recreates/syncs the owner record if the database resets.
+2. **One-Time First-Run Setup (When `OWNER_PASSWORD` Is Unset):**
+   - On first visit with an empty database, claim the single owner account via **Claim Owner Account**.
+   - Once claimed, registration locks permanently. Passwords are hashed with salted `scrypt` and verified in constant time.
+   - Setting `OWNER_PASSWORD` in server environment variables always overrides any claimed password.
+3. **Sessions:**
+   - Protected `/api/*` routes verify a signed JWT Bearer token kept in browser memory and checked against `dbo.revoked_jtis` on every request.
 
 ---
 

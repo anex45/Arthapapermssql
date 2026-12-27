@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component, EventEmitter, HostListener, Input, OnChanges, Output, SimpleChanges, inject } from '@angular/core';
+import { ChangeDetectorRef, Component, EventEmitter, HostListener, Input, OnChanges, OnDestroy, Output, SimpleChanges, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
   ArrowRight,
@@ -62,8 +62,10 @@ const STRATEGY_SPECS = [
   imports: [CommonModule, FormsModule, LucideAngularModule, WorkflowGuideComponent],
   templateUrl: './auth-screen.component.html',
 })
-export class AuthScreenComponent implements OnChanges {
+export class AuthScreenComponent implements OnChanges, OnDestroy {
   private readonly authService = inject(AuthService);
+  private readonly cdr = inject(ChangeDetectorRef);
+  private destroyed = false;
 
   readonly ArrowRightIcon = ArrowRight;
   readonly CandlestickChartIcon = CandlestickChart;
@@ -98,12 +100,16 @@ export class AuthScreenComponent implements OnChanges {
   riskImgFailed = false;
 
   get firstRun(): boolean {
-    return this.authStatus ? !this.authStatus.has_users : false;
+    return Boolean(this.authStatus && !this.authStatus.has_users && !this.authStatus.owner_env_managed);
+  }
+
+  get canRegister(): boolean {
+    return this.firstRun;
   }
 
   ngOnChanges(changes: SimpleChanges): void {
-    if (changes['authStatus'] && this.firstRun) {
-      this.mode = 'register';
+    if (changes['authStatus']) {
+      this.mode = this.firstRun ? 'register' : 'login';
     }
   }
 
@@ -120,8 +126,13 @@ export class AuthScreenComponent implements OnChanges {
   }
 
   switchMode(next: 'login' | 'register'): void {
+    if (next === 'register' && !this.canRegister) return;
     this.mode = next;
     this.error = '';
+  }
+
+  ngOnDestroy(): void {
+    this.destroyed = true;
   }
 
   async submitCredentials(): Promise<void> {
@@ -151,11 +162,15 @@ export class AuthScreenComponent implements OnChanges {
               email: this.email.trim() || undefined,
             })
           : await this.authService.login(cleanUser, this.password);
+      this.authModalOpen = false;
       this.authenticated.emit(user);
     } catch (err) {
       this.error = err instanceof Error ? err.message : 'Authentication failed.';
     } finally {
       this.loading = false;
+      if (!this.destroyed) {
+        this.cdr.detectChanges();
+      }
     }
   }
 }

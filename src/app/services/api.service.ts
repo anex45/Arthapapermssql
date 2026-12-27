@@ -38,9 +38,12 @@ export class ApiService {
       headers: mergedHeaders,
     });
     const text = await resp.text();
+    const contentType = (resp.headers.get('content-type') || '').toLowerCase();
     let data: unknown = {};
+    let parsedJson = false;
     try {
       data = text ? JSON.parse(text) : {};
+      parsedJson = true;
     } catch {
       data = { error: text || `HTTP ${resp.status}` };
     }
@@ -56,6 +59,9 @@ export class ApiService {
       }
       const errMsg = (data as { error?: string })?.error || `Request failed (${resp.status})`;
       throw new Error(errMsg);
+    }
+    if (url.startsWith('/api/') && text && (!parsedJson || contentType.includes('text/html'))) {
+      throw new Error('Server returned a webpage instead of an API response. Please rebuild and republish the server.');
     }
     return data as T;
   }

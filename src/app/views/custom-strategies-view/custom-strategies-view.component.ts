@@ -17,7 +17,7 @@ import {
 } from 'lucide-angular';
 import { ApiService } from '../../services/api.service';
 import { InrPipe } from '../../pipes/inr.pipe';
-import type { OverviewPayload } from '../../models/trading.models';
+import type { MarketWindowMetaDto, OverviewPayload } from '../../models/trading.models';
 
 interface CustomStrategyMetrics {
   total_trades: number;
@@ -43,6 +43,7 @@ interface CustomStrategyRecord {
   last_result: {
     symbol?: string;
     scenario?: string;
+    market_window?: MarketWindowMetaDto;
     ran_at?: string;
     metrics?: CustomStrategyMetrics;
   } | null;
@@ -64,6 +65,7 @@ interface CustomRunOutput {
   valid: boolean;
   errors?: string[];
   symbol?: string;
+  market_window?: MarketWindowMetaDto;
   stdout?: string;
   signal_count?: number;
   trades?: Array<{
@@ -119,8 +121,12 @@ export class CustomStrategiesViewComponent implements OnInit {
   symbolDefault = 'RELIANCE';
   code = '';
 
+  readonly marketDayPresets = [1, 3, 5, 10, 20];
   runSymbol = 'RELIANCE';
   runScenario: OverviewPayload['replay']['scenario'] = 'trending_bull';
+  marketDays = 5;
+  startDate = '';
+  endDate = '';
   capital = '10000';
   leverage = 5;
   trailing = true;
@@ -137,11 +143,17 @@ export class CustomStrategiesViewComponent implements OnInit {
   ngOnInit(): void {
     if (this.overview) {
       this.runScenario = this.overview.replay.scenario || 'trending_bull';
+      this.endDate = this.overview.replay.end_date || '';
       this.capital = String(this.overview.config.capital_per_stock || 10000);
       this.leverage = Number(this.overview.config.leverage || 5);
     }
     void this.loadCustomStrategies();
     void this.loadBuiltinScripts();
+  }
+
+  selectMarketDays(days: number): void {
+    this.marketDays = days;
+    this.startDate = '';
   }
 
   get codeLineCount(): number {
@@ -326,6 +338,9 @@ export class CustomStrategiesViewComponent implements OnInit {
           code: this.code,
           symbol: this.runSymbol,
           scenario: this.runScenario,
+          market_days: this.startDate && this.endDate ? undefined : this.marketDays,
+          start_date: this.startDate || undefined,
+          end_date: this.endDate || undefined,
           capital: Number(this.capital) || 10000,
           leverage: this.leverage,
           slippage_bps: this.overview.config.paper_slippage_bps,
@@ -338,7 +353,7 @@ export class CustomStrategiesViewComponent implements OnInit {
         this.toast.emit({ msg: res.errors?.[0] || 'Strategy error.', isError: true });
       } else if (res.metrics) {
         this.toast.emit({
-          msg: `Tested on ${this.runSymbol}: ${res.metrics.total_trades} trades, net ₹${res.metrics.net_pnl.toFixed(2)}.`,
+          msg: `Tested on ${this.runSymbol} (${res.market_window?.label || `${this.marketDays}d`}): ${res.metrics.total_trades} trades, net ₹${res.metrics.net_pnl.toFixed(2)}.`,
         });
       }
     } catch (err) {
@@ -363,6 +378,9 @@ export class CustomStrategiesViewComponent implements OnInit {
           body: JSON.stringify({
             symbol: this.runSymbol,
             scenario: this.runScenario,
+            market_days: this.startDate && this.endDate ? undefined : this.marketDays,
+            start_date: this.startDate || undefined,
+            end_date: this.endDate || undefined,
             capital: Number(this.capital) || 10000,
             leverage: this.leverage,
             slippage_bps: this.overview.config.paper_slippage_bps,
@@ -374,7 +392,7 @@ export class CustomStrategiesViewComponent implements OnInit {
       this.strategies = this.strategies.map((item) => (item.id === savedId ? res.strategy : item));
       if (res.metrics) {
         this.toast.emit({
-          msg: `Saved & ran on ${this.runSymbol}: ${res.metrics.total_trades} trades, net ₹${res.metrics.net_pnl.toFixed(2)}.`,
+          msg: `Saved & ran on ${this.runSymbol} (${res.market_window?.label || `${this.marketDays}d`}): ${res.metrics.total_trades} trades, net ₹${res.metrics.net_pnl.toFixed(2)}.`,
         });
       }
     } catch (err) {

@@ -88,13 +88,18 @@
                     </button>
                   </div>
                   @if (lastMetrics; as lm) {
-                    <div class="mt-2 pt-2 border-t border-line/60 flex items-center justify-between text-[11px] font-mono tabular-nums">
-                      <span class="text-muted">
-                        {{ s.last_result?.symbol || s.symbol_default }} · {{ lm.total_trades }}t
-                      </span>
-                      <span [ngClass]="lm.net_pnl >= 0 ? 'text-gain font-semibold' : 'text-loss font-semibold'">
-                        {{ lm.net_pnl | inr }} ({{ lm.win_rate }}%)
-                      </span>
+                    <div class="mt-2 pt-2 border-t border-line/60 space-y-1 text-[11px] font-mono tabular-nums">
+                      <div class="flex items-center justify-between">
+                        <span class="text-muted">
+                          {{ s.last_result?.symbol || s.symbol_default }} · {{ lm.total_trades }}t
+                        </span>
+                        <span [ngClass]="lm.net_pnl >= 0 ? 'text-gain font-semibold' : 'text-loss font-semibold'">
+                          {{ lm.net_pnl | inr }} ({{ lm.win_rate }}%)
+                        </span>
+                      </div>
+                      @if (s.last_result?.market_window; as mw) {
+                        <div class="text-[10px] text-muted truncate">{{ mw.label }}</div>
+                      }
                     </div>
                   }
                 </div>
@@ -237,6 +242,32 @@
             </div>
           </div>
 
+          <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-canvas px-3 py-2 text-xs">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="text-[11px] text-muted mr-1">Market Days:</span>
+              @for (d of marketDayPresets; track d) {
+                <button
+                  type="button"
+                  (click)="selectMarketDays(d)"
+                  class="rounded-md border px-2 py-1 font-mono text-[11px] transition-colors"
+                  [ngClass]="!startDate && marketDays === d ? 'border-accent bg-accent/10 text-accent font-semibold' : 'border-line bg-surface text-muted hover:text-ink'"
+                >
+                  {{ d }}D
+                </button>
+              }
+            </div>
+            <div class="flex flex-wrap items-center gap-2 text-[11px]">
+              <label class="inline-flex items-center gap-1 text-muted">
+                From
+                <input type="date" [(ngModel)]="startDate" class="rounded-md border border-line bg-surface px-2 py-1 font-mono text-[11px] text-ink" />
+              </label>
+              <label class="inline-flex items-center gap-1 text-muted">
+                To
+                <input type="date" [(ngModel)]="endDate" class="rounded-md border border-line bg-surface px-2 py-1 font-mono text-[11px] text-ink" />
+              </label>
+            </div>
+          </div>
+
           <div class="flex flex-wrap items-center justify-between gap-3">
             <div class="flex flex-wrap gap-2">
               <button
@@ -278,6 +309,9 @@
                 Simulated Paper Output — {{ runResult.symbol }}
               </h3>
               <span class="text-xs font-mono text-muted">
+                @if (runResult.market_window; as rmw) {
+                  <span class="text-ink/80">{{ rmw.label }}</span> ·
+                }
                 {{ runResult.signal_count ?? 0 }} signal bars evaluated · NSE MIS fees applied
               </span>
             </div>

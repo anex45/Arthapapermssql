@@ -157,12 +157,46 @@
       </div>
     </div>
 
+    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-canvas/50 px-5 py-2.5 text-xs">
+      <div class="flex flex-wrap items-center gap-1.5">
+        <span class="text-[11px] text-muted mr-1">Market Days:</span>
+        @for (d of marketDayPresets; track d) {
+          <button
+            type="button"
+            (click)="selectArenaDays(d)"
+            class="rounded-md border px-2 py-1 font-mono text-[11px] transition-colors"
+            [ngClass]="!arenaStartDate && arenaMarketDays === d ? 'border-accent bg-accent/10 text-accent font-semibold' : 'border-line bg-surface text-muted hover:text-ink'"
+          >
+            {{ d }}D
+          </button>
+        }
+      </div>
+      <div class="flex flex-wrap items-center gap-2 text-[11px]">
+        <label class="inline-flex items-center gap-1 text-muted">
+          From
+          <input type="date" [(ngModel)]="arenaStartDate" class="rounded-md border border-line bg-surface px-2 py-1 font-mono text-[11px] text-ink" />
+        </label>
+        <label class="inline-flex items-center gap-1 text-muted">
+          To
+          <input type="date" [(ngModel)]="arenaEndDate" class="rounded-md border border-line bg-surface px-2 py-1 font-mono text-[11px] text-ink" />
+        </label>
+      </div>
+    </div>
+
     @if (!arena) {
       <div class="px-5 py-10 text-center text-sm text-muted">
         Choose a stock and session above, then click <strong class="text-ink">Run Arena</strong> to compare single strategies vs. combined confluence after exact NSE fees.
       </div>
     } @else {
       <div class="p-5 space-y-5">
+        @if (arena.market_window; as amw) {
+          <div class="text-xs text-muted">
+            Tested on <span class="font-semibold text-ink">{{ arena.symbol }}</span> ·
+            <span class="font-mono text-ink/80">{{ amw.label }}</span> ·
+            <span class="font-mono">{{ amw.bars || 0 }} bars</span> ·
+            {{ amw.data_source === 'upstox_live' ? 'Upstox Live' : 'Simulated Historical Replay' }}
+          </div>
+        }
         <div class="grid grid-cols-1 gap-5 lg:grid-cols-12">
           <div class="overflow-x-auto lg:col-span-7">
             <table class="w-full text-left text-xs">

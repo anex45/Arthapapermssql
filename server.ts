@@ -13,8 +13,11 @@ const app = express();
 app.set('trust proxy', 1);
 app.use(express.json({ limit: '2mb' }));
 
-// Layered Backend Architecture: Express Router -> Controllers -> BLL -> DAL (Drizzle ORM + PostgreSQL)
+// Layered Backend Architecture: Express Router -> Controllers -> BLL -> DAL (MSSQL parameterized engine)
 app.use('/api', createApiRouter());
+app.use('/api', (_req, res) => {
+  res.status(404).json({ error: 'API endpoint not found.' });
+});
 
 async function bootstrap() {
   const PORT = Number(process.env.PORT || 3000);

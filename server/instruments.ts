@@ -10,11 +10,28 @@ export interface InstrumentDef {
 
 export interface Candle {
   time: string;
+  date?: string;
   open: number;
   high: number;
   low: number;
   close: number;
   volume: number;
+}
+
+export interface MarketWindow {
+  start_date: string;
+  end_date: string;
+  market_days: number;
+  dates: string[];
+  label: string;
+}
+
+export interface MarketWindowInput {
+  market_days?: unknown;
+  start_date?: unknown;
+  end_date?: unknown;
+  fallback_days?: number;
+  fallback_end_date?: string;
 }
 
 export const NSE_UNIVERSE: InstrumentDef[] = [
@@ -48,11 +65,139 @@ export interface ReplayScenarioMeta {
 }
 
 export const REPLAY_SCENARIOS: ReplayScenarioMeta[] = [
-  { id: 'trending_bull', label: 'Trending Bull Session', description: 'Clean ORB breakout with rising institutional RVOL and steady VWAP support.', session_date: 'Replay · Bull Trend' },
-  { id: 'breakout_rally', label: 'High-Volatility Breakout', description: 'Sharp mid-morning expansion favoring momentum RVOL breakouts and trailing stops.', session_date: 'Replay · High Volatility' },
-  { id: 'trending_bear', label: 'Trending Bear Session', description: 'Consistent selling below VWAP ideal for testing intraday SHORT strategies.', session_date: 'Replay · Bear Trend' },
-  { id: 'choppy_range', label: 'Choppy Sideways Day', description: 'Low-ADX mean-reverting range designed to verify regime filters & kill switches.', session_date: 'Replay · Choppy Range' },
+  { id: 'trending_bull', label: 'Trending Bull Session', description: 'Clean ORB breakout with rising institutional RVOL and steady VWAP support.', session_date: 'Simulated · Bull Trend' },
+  { id: 'breakout_rally', label: 'High-Volatility Breakout', description: 'Sharp mid-morning expansion favoring momentum RVOL breakouts and trailing stops.', session_date: 'Simulated · High Volatility' },
+  { id: 'trending_bear', label: 'Trending Bear Session', description: 'Consistent selling below VWAP ideal for testing intraday SHORT strategies.', session_date: 'Simulated · Bear Trend' },
+  { id: 'choppy_range', label: 'Choppy Sideways Day', description: 'Low-ADX mean-reverting range designed to verify regime filters & kill switches.', session_date: 'Simulated · Choppy Range' },
 ];
+
+const MAX_MARKET_DAYS = 60;
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+export function isValidDateString(value: unknown): value is string {
+  if (typeof value !== 'string' || !ISO_DATE_RE.test(value.trim())) return false;
+  const s = value.trim();
+  const d = new Date(`${s}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+}
+
+function parseUtcDate(dateStr: string): Date {
+  return new Date(`${dateStr}T00:00:00Z`);
+}
+
+function formatUtcDate(d: Date): string {
+  return d.toISOString().slice(0, 10);
+}
+
+/** Current date in IST (Asia/Kolkata) formatted as YYYY-MM-DD. */
+export function getIstTodayString(): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date());
+  const y = parts.find((p) => p.type === 'year')?.value ?? '2026';
+  const m = parts.find((p) => p.type === 'month')?.value ?? '01';
+  const d = parts.find((p) => p.type === 'day')?.value ?? '01';
+  return `${y}-${m}-${d}`;
+}
+
+/** Returns true for Monday–Friday (NSE weekday trading schedule). */
+export function isMarketDay(d: Date): boolean {
+  const day = d.getUTCDay();
+  return day !== 0 && day !== 6;
+}
+
+export function getLatestMarketDay(refDateStr?: string): string {
+  const baseStr = isValidDateString(refDateStr) ? refDateStr.trim() : getIstTodayString();
+  const d = parseUtcDate(baseStr);
+  while (!isMarketDay(d)) {
+    d.setUTCDate(d.getUTCDate() - 1);
+  }
+  return formatUtcDate(d);
+}
+
+/** Returns the last `count` weekday market dates (oldest → newest), clamped to [1, 60]. */
+export function getLastMarketDays(count: number, endDateStr?: string): string[] {
+  const clamped = Math.max(1, Math.min(MAX_MARKET_DAYS, Math.floor(Number.isFinite(count) ? count : 1)));
+  const d = parseUtcDate(getLatestMarketDay(endDateStr));
+  const dates: string[] = [];
+  while (dates.length < clamped) {
+    if (isMarketDay(d)) {
+      dates.push(formatUtcDate(d));
+    }
+    d.setUTCDate(d.getUTCDate() - 1);
+  }
+  return dates.reverse();
+}
+
+/** Returns weekday market dates within [startDateStr, endDateStr] inclusive (capped to latest 60 market days). */
+export function getMarketDaysInRange(startDateStr: string, endDateStr: string): string[] {
+  const a = isValidDateString(startDateStr) ? startDateStr.trim() : getLatestMarketDay();
+  const b = isValidDateString(endDateStr) ? endDateStr.trim() : a;
+  let start = parseUtcDate(a);
+  let end = parseUtcDate(b);
+  if (start.getTime() > end.getTime()) {
+    [start, end] = [end, start];
+  }
+  // Prevent unbounded loops on extreme dates
+  const maxCalendarDays = MAX_MARKET_DAYS * 3;
+  const cursor = new Date(end.getTime());
+  const out: string[] = [];
+  let steps = 0;
+  while (cursor.getTime() >= start.getTime() && out.length < MAX_MARKET_DAYS && steps < maxCalendarDays) {
+    if (isMarketDay(cursor)) {
+      out.push(formatUtcDate(cursor));
+    }
+    cursor.setUTCDate(cursor.getUTCDate() - 1);
+    steps += 1;
+  }
+  if (out.length === 0) {
+    return [getLatestMarketDay(formatUtcDate(end))];
+  }
+  return out.reverse();
+}
+
+export function formatMarketWindowLabel(dates: string[]): string {
+  if (!dates.length) return getLatestMarketDay();
+  const first = dates[0];
+  const last = dates[dates.length - 1];
+  if (dates.length === 1) return `${last} (1 market day)`;
+  return `${first} → ${last} (${dates.length} market days)`;
+}
+
+export function resolveMarketWindow(input?: MarketWindowInput): MarketWindow {
+  const hasStart = isValidDateString(input?.start_date);
+  const hasEnd = isValidDateString(input?.end_date);
+  const rawDays = input?.market_days !== undefined && input?.market_days !== null && input?.market_days !== ''
+    ? Number(input.market_days)
+    : undefined;
+  const validDays = rawDays !== undefined && Number.isFinite(rawDays) && rawDays >= 1 ? Math.floor(rawDays) : undefined;
+
+  let dates: string[];
+  if (hasStart && hasEnd) {
+    dates = getMarketDaysInRange(input!.start_date as string, input!.end_date as string);
+  } else if (hasStart) {
+    const endCap = getLatestMarketDay();
+    dates = getMarketDaysInRange(input!.start_date as string, endCap);
+    if (validDays && dates.length > validDays) {
+      dates = dates.slice(0, validDays);
+    }
+  } else if (hasEnd) {
+    dates = getLastMarketDays(validDays ?? input?.fallback_days ?? 1, input!.end_date as string);
+  } else {
+    dates = getLastMarketDays(validDays ?? input?.fallback_days ?? 1, input?.fallback_end_date);
+  }
+
+  return {
+    start_date: dates[0],
+    end_date: dates[dates.length - 1],
+    market_days: dates.length,
+    dates,
+    label: formatMarketWindowLabel(dates),
+  };
+}
 
 function seededRandom(seed: number) {
   let s = seed >>> 0;
@@ -71,43 +216,53 @@ function hashString(str: string): number {
   return h >>> 0;
 }
 
-/** Generate a realistic 72-bar 5-minute NSE intraday session (09:15 to 15:15 IST). */
+/** Generate a realistic 72-bar 5-minute NSE intraday session (09:15 to 15:10 IST) seeded by market date. */
 export function generateSessionCandles(
   inst: InstrumentDef,
-  scenario: ReplayScenario = 'trending_bull'
+  scenario: ReplayScenario = 'trending_bull',
+  marketDate?: string,
+  startPriceOverride?: number,
+  includeDateInTime = false
 ): Candle[] {
-  const rand = seededRandom(hashString(`${inst.symbol}:${scenario}`));
-  const bars = 72; // 09:15 -> 15:15 IST in 5m candles
+  const tradeDate = isValidDateString(marketDate) ? marketDate.trim() : getLatestMarketDay();
+  const seedKey = `${inst.symbol}:${scenario}:${tradeDate}`;
+  const rand = seededRandom(hashString(seedKey));
+  const bars = 72; // 09:15 -> 15:10 IST in 5m candles
   const candles: Candle[] = [];
-  let price = inst.base_price * (0.996 + rand() * 0.008);
+  let price = startPriceOverride && Number.isFinite(startPriceOverride) && startPriceOverride > 5
+    ? startPriceOverride * (0.9965 + rand() * 0.007)
+    : inst.base_price * (0.985 + rand() * 0.03);
 
   const tick = (v: number) => Math.round(v / 0.05) * 0.05;
   const r2 = (v: number) => Math.round(v * 100) / 100;
 
-  // Symbol-specific slight affinity so rankings differ naturally
+  // Symbol-specific and day-specific slight affinity so rankings and dates differ naturally
   const symbolBias = (hashString(inst.symbol) % 7) / 10 - 0.15;
+  const dayFactor = 0.72 + ((hashString(`${tradeDate}:${inst.symbol}`) % 65) / 100);
+  const dayDriftNudge = (((hashString(tradeDate) % 11) - 5) / 10000) * 0.8;
 
   for (let i = 0; i < bars; i++) {
     const minutes = 9 * 60 + 15 + i * 5;
     const hh = String(Math.floor(minutes / 60)).padStart(2, '0');
     const mm = String(minutes % 60).padStart(2, '0');
-    const time = `${hh}:${mm}`;
+    const hhmm = `${hh}:${mm}`;
+    const time = includeDateInTime ? `${tradeDate} ${hhmm}` : hhmm;
 
     let drift = 0;
     let volMult = 1.0;
 
     if (scenario === 'trending_bull') {
-      drift = i < 4 ? 0.0004 : i < 36 ? 0.00055 + symbolBias * 0.0004 : 0.00025;
+      drift = (i < 4 ? 0.0004 : i < 36 ? 0.00055 + symbolBias * 0.0004 : 0.00025) * dayFactor + dayDriftNudge;
       volMult = i < 6 ? 1.8 : i >= 4 && i <= 18 ? 1.45 : i >= 54 ? 1.3 : 0.9;
     } else if (scenario === 'trending_bear') {
-      drift = i < 4 ? -0.0003 : i < 40 ? -0.00055 - Math.abs(symbolBias) * 0.00025 : -0.0002;
+      drift = (i < 4 ? -0.0003 : i < 40 ? -0.00055 - Math.abs(symbolBias) * 0.00025 : -0.0002) * dayFactor + dayDriftNudge;
       volMult = i < 6 ? 1.9 : i >= 6 && i <= 20 ? 1.5 : 0.95;
     } else if (scenario === 'breakout_rally') {
-      drift = i < 10 ? (i % 2 === 0 ? 0.0003 : -0.00025) : i < 34 ? 0.00095 + symbolBias * 0.0003 : -0.0001;
+      drift = (i < 10 ? (i % 2 === 0 ? 0.0003 : -0.00025) : i < 34 ? 0.00095 + symbolBias * 0.0003 : -0.0001) * dayFactor + dayDriftNudge;
       volMult = i >= 10 && i <= 26 ? 2.1 : i < 6 ? 1.5 : 0.85;
     } else {
       // choppy_range
-      drift = Math.sin(i * 0.45) * 0.00055;
+      drift = Math.sin(i * 0.45 + (hashString(tradeDate) % 6)) * 0.00055 * dayFactor + dayDriftNudge * 0.5;
       volMult = 0.72 + (rand() * 0.35);
     }
 
@@ -122,6 +277,7 @@ export function generateSessionCandles(
 
     candles.push({
       time,
+      date: tradeDate,
       open: r2(open),
       high: r2(high),
       low: r2(low),
@@ -131,6 +287,26 @@ export function generateSessionCandles(
     price = close;
   }
   return candles;
+}
+
+/** Generate continuous multi-day 5m candles across a weekday market window with small overnight gaps. */
+export function generateMultiDayCandles(
+  inst: InstrumentDef,
+  scenario: ReplayScenario = 'trending_bull',
+  window?: MarketWindow
+): Candle[] {
+  const resolved = window && window.dates.length ? window : resolveMarketWindow({ market_days: 1 });
+  const multiDay = resolved.dates.length > 1;
+  const all: Candle[] = [];
+  let prevClose: number | undefined;
+  for (const tradeDate of resolved.dates) {
+    const dayBars = generateSessionCandles(inst, scenario, tradeDate, prevClose, multiDay);
+    if (dayBars.length) {
+      prevClose = dayBars[dayBars.length - 1].close;
+      all.push(...dayBars);
+    }
+  }
+  return all;
 }
 
 export function findInstrument(symbol: string): InstrumentDef | undefined {

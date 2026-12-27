@@ -3,10 +3,11 @@ import { Component, EventEmitter, Input, OnInit, Output, inject } from '@angular
 import { FormsModule } from '@angular/forms';
 import { ApiService } from '../../services/api.service';
 import { InrPipe } from '../../pipes/inr.pipe';
-import type { OverviewPayload } from '../../models/trading.models';
+import type { MarketWindowMetaDto, OverviewPayload } from '../../models/trading.models';
 
 interface BacktestResult {
   symbol: string;
+  market_window?: MarketWindowMetaDto;
   trades: Array<Record<string, unknown>>;
   equity_curve: Array<{ index: number; time: string; equity: number }>;
   heatmap: Array<{ bucket: string; trades: number; win_rate: number; net_pnl: number }>;
@@ -28,6 +29,7 @@ interface BacktestResult {
 
 interface OptimizeResult {
   symbol: string;
+  market_window?: MarketWindowMetaDto;
   tested_combinations: number;
   leaderboard: Array<{
     params: { ema_fast: number; ema_slow: number; sl_atr_mult: number; tp_atr_mult: number; min_agree: number };
@@ -62,7 +64,12 @@ export class StrategyLabViewComponent implements OnInit {
   @Input({ required: true }) overview!: OverviewPayload;
   @Output() toast = new EventEmitter<{ msg: string; isError?: boolean }>();
 
+  readonly marketDayPresets = [1, 3, 5, 10, 20];
   symbol = 'RELIANCE';
+  scenario: OverviewPayload['replay']['scenario'] = 'trending_bull';
+  marketDays = 5;
+  startDate = '';
+  endDate = '';
   capital = '10000';
   leverage = 5;
   emaFast = '9';
@@ -87,6 +94,15 @@ export class StrategyLabViewComponent implements OnInit {
       this.capital = String(this.overview.config.capital_per_stock || 10000);
       this.leverage = Number(this.overview.config.leverage || 5);
     }
+    if (this.overview?.replay) {
+      this.scenario = this.overview.replay.scenario || 'trending_bull';
+      this.endDate = this.overview.replay.end_date || '';
+    }
+  }
+
+  selectMarketDays(days: number): void {
+    this.marketDays = days;
+    this.startDate = '';
   }
 
   async runBacktest(): Promise<void> {
@@ -96,6 +112,10 @@ export class StrategyLabViewComponent implements OnInit {
         method: 'POST',
         body: JSON.stringify({
           symbol: this.symbol,
+          scenario: this.scenario,
+          market_days: this.startDate && this.endDate ? undefined : this.marketDays,
+          start_date: this.startDate || undefined,
+          end_date: this.endDate || undefined,
           params: {
             capital: Number(this.capital) || 10000,
             leverage: this.leverage,
@@ -115,7 +135,7 @@ export class StrategyLabViewComponent implements OnInit {
       });
       this.btResult = res;
       this.toast.emit({
-        msg: `Backtest completed on ${this.symbol}: ${res.metrics.total_trades} trades, net ₹${res.metrics.net_pnl.toFixed(2)}.`,
+        msg: `Backtest completed on ${this.symbol} (${res.market_window?.label || `${this.marketDays}d`}): ${res.metrics.total_trades} trades, net ₹${res.metrics.net_pnl.toFixed(2)}.`,
       });
     } catch (err) {
       this.toast.emit({ msg: (err as Error).message, isError: true });
@@ -132,6 +152,10 @@ export class StrategyLabViewComponent implements OnInit {
         body: JSON.stringify({
           mode: 'optimize',
           symbol: this.symbol,
+          scenario: this.scenario,
+          market_days: this.startDate && this.endDate ? undefined : this.marketDays,
+          start_date: this.startDate || undefined,
+          end_date: this.endDate || undefined,
           capital: Number(this.capital) || 10000,
           leverage: this.leverage,
           slippage_bps: this.overview.config.paper_slippage_bps,
@@ -141,7 +165,7 @@ export class StrategyLabViewComponent implements OnInit {
       });
       this.optResult = res;
       this.toast.emit({
-        msg: `Tested ${res.tested_combinations} strategy sets + ${res.monte_carlo.iterations} Monte Carlo runs.`,
+        msg: `Tested ${res.tested_combinations} strategy sets on ${res.market_window?.label || `${this.marketDays}d`} + ${res.monte_carlo.iterations} Monte Carlo runs.`,
       });
     } catch (err) {
       this.toast.emit({ msg: (err as Error).message, isError: true });

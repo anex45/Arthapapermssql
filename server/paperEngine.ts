@@ -5,8 +5,14 @@ import { computeNseIntradayCharges, solveTargetForNetProfit } from './fees.ts';
 import {
   NSE_UNIVERSE,
   findInstrument,
+  generateMultiDayCandles,
   generateSessionCandles,
+  getIstTodayString,
+  getLatestMarketDay,
+  resolveMarketWindow,
   type Candle,
+  type MarketWindow,
+  type MarketWindowInput,
   type ReplayScenario,
 } from './instruments.ts';
 import { runPythonJson } from './pythonRunner.ts';
@@ -35,6 +41,7 @@ export function broadcast(event: string, payload: unknown) {
 
 // Replay engine state
 let replayScenario: ReplayScenario = 'trending_bull';
+let replayWindow: MarketWindow = resolveMarketWindow({ market_days: 1 });
 let replayCursor = 24;
 let replayPlaying = false;
 let replaySpeed = 4;
@@ -67,23 +74,24 @@ export function getLiveFeedStatus() {
   };
 }
 
-function rebuildReplayCache(scenario: ReplayScenario) {
+function rebuildReplayCache(scenario: ReplayScenario, window?: MarketWindow) {
   replayScenario = scenario;
+  replayWindow = window && window.dates.length ? window : replayWindow;
   const next: Record<string, Candle[]> = {};
   for (const inst of NSE_UNIVERSE) {
-    next[inst.symbol] = generateSessionCandles(inst, scenario);
+    next[inst.symbol] = generateMultiDayCandles(inst, scenario, replayWindow);
   }
   sessionCandlesCache = next;
   dataSourceLabel = 'replay_snapshot';
 }
 
 // Initialize initial replay session cache immediately
-rebuildReplayCache('trending_bull');
+rebuildReplayCache('trending_bull', replayWindow);
 
 export function getVisibleCandlesMap(): Record<string, Candle[]> {
   const out: Record<string, Candle[]> = {};
   for (const inst of NSE_UNIVERSE) {
-    const full = sessionCandlesCache[inst.symbol] || generateSessionCandles(inst, replayScenario);
+    const full = sessionCandlesCache[inst.symbol] || generateMultiDayCandles(inst, replayScenario, replayWindow);
     out[inst.symbol] =
       dataSourceLabel === 'upstox_live' ? full : full.slice(0, Math.min(full.length, Math.max(8, replayCursor)));
   }
@@ -92,7 +100,7 @@ export function getVisibleCandlesMap(): Record<string, Candle[]> {
 
 export function getFullCandles(symbol: string): Candle[] {
   const inst = findInstrument(symbol) || NSE_UNIVERSE[0];
-  return sessionCandlesCache[inst.symbol] || generateSessionCandles(inst, replayScenario);
+  return sessionCandlesCache[inst.symbol] || generateMultiDayCandles(inst, replayScenario, replayWindow);
 }
 
 export function getVisibleCandles(symbol: string): Candle[] {
@@ -110,30 +118,74 @@ export function getLatestPrice(symbol: string): number {
   return arr[arr.length - 1].close;
 }
 
+export function getReplayWindow(): MarketWindow {
+  return replayWindow;
+}
+
 export function getReplayState() {
   const sample = sessionCandlesCache[NSE_UNIVERSE[0].symbol] || [];
-  const visibleLen = Math.min(sample.length, replayCursor);
+  const totalBars = sample.length;
+  const visibleLen = totalBars > 0 ? Math.min(totalBars, Math.max(1, replayCursor)) : 0;
   const currentBar = sample[visibleLen - 1] || sample[0];
+  const isLive = dataSourceLabel === 'upstox_live';
+  const liveToday = getIstTodayString();
+  const activeStart = isLive ? liveToday : replayWindow.start_date;
+  const activeEnd = isLive ? liveToday : replayWindow.end_date;
+  const activeDays = isLive ? 1 : replayWindow.market_days;
+  const activeDates = isLive ? [liveToday] : replayWindow.dates;
+  const currentDate = isLive ? liveToday : (currentBar?.date || replayWindow.end_date || getLatestMarketDay());
+  const rawTime = currentBar?.time || '09:15';
+  const windowLabel = isLive
+    ? `${liveToday} (Live IST Session)`
+    : replayWindow.label;
+
   return {
     scenario: replayScenario,
     data_source: dataSourceLabel,
     cursor: visibleLen,
-    total_bars: sample.length,
-    current_time: currentBar?.time || '09:15',
+    total_bars: totalBars,
+    current_time: rawTime,
+    current_date: currentDate,
+    session_date: activeEnd,
+    start_date: activeStart,
+    end_date: activeEnd,
+    market_days: activeDays,
+    dates: activeDates,
+    window_label: windowLabel,
     playing: replayPlaying,
     speed: replaySpeed,
   };
 }
 
-export async function loadReplayScenario(scenario: ReplayScenario, startCursor = 24, userId?: number) {
+export async function loadReplayScenario(
+  scenario: ReplayScenario,
+  startCursor = 24,
+  userId?: number,
+  windowInput?: MarketWindowInput
+) {
   stopReplay();
-  rebuildReplayCache(scenario);
-  replayCursor = Math.max(8, Math.min(72, startCursor));
+  const hasExplicitWindow =
+    windowInput &&
+    (windowInput.market_days !== undefined && windowInput.market_days !== null && windowInput.market_days !== '' ||
+      Boolean(windowInput.start_date) ||
+      Boolean(windowInput.end_date));
+  const nextWindow = hasExplicitWindow
+    ? resolveMarketWindow({
+        market_days: windowInput?.market_days,
+        start_date: windowInput?.start_date,
+        end_date: windowInput?.end_date,
+        fallback_days: replayWindow.market_days,
+        fallback_end_date: replayWindow.end_date,
+      })
+    : replayWindow;
+  rebuildReplayCache(scenario, nextWindow);
+  const totalBars = (sessionCandlesCache[NSE_UNIVERSE[0].symbol] || []).length || 72;
+  replayCursor = Math.max(8, Math.min(totalBars, startCursor));
   await logDecision(
     'REPLAY_LOADED',
     '',
     null,
-    `Loaded ${scenario.replace('_', ' ')} snapshot at bar ${replayCursor}/72.`,
+    `Loaded ${scenario.replace('_', ' ')} (${nextWindow.label}) at bar ${replayCursor}/${totalBars}.`,
     'replay',
     userId
   );

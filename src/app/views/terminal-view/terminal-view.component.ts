@@ -39,6 +39,11 @@ export class TerminalViewComponent implements OnInit, OnChanges {
   stopLossPct = '0.45';
   submitting = false;
 
+  readonly marketDayPresets = [1, 3, 5, 10, 20];
+  marketDays = 1;
+  startDate = '';
+  endDate = '';
+
   private lastKey = '';
   private initializedConfig = false;
 
@@ -49,6 +54,9 @@ export class TerminalViewComponent implements OnInit, OnChanges {
       this.capitalInput = String(this.overview.config.capital_per_stock || 10000);
       this.leverage = Number(this.overview.config.leverage || 5);
       this.targetNet = String(this.overview.config.net_target_per_trade || 100);
+      this.marketDays = this.overview.replay.market_days || 1;
+      this.startDate = this.overview.replay.start_date || '';
+      this.endDate = this.overview.replay.end_date || '';
     }
     void this.loadCandles();
   }
@@ -59,9 +67,13 @@ export class TerminalViewComponent implements OnInit, OnChanges {
       void this.loadCandles();
     }
     if (changes['overview'] && this.overview) {
-      const k = `${this.symbol}|${this.overview.replay.cursor}|${this.overview.replay.scenario}|${this.overview.replay.data_source}`;
+      const r = this.overview.replay;
+      const k = `${this.symbol}|${r.cursor}|${r.scenario}|${r.data_source}|${r.start_date}|${r.end_date}|${r.market_days}`;
       if (k !== this.lastKey) {
         this.lastKey = k;
+        if (!this.startDate && r.start_date) this.startDate = r.start_date;
+        if (!this.endDate && r.end_date) this.endDate = r.end_date;
+        this.marketDays = r.market_days || this.marketDays;
         void this.loadCandles();
       }
     }
@@ -153,6 +165,61 @@ export class TerminalViewComponent implements OnInit, OnChanges {
       this.toast.emit({ msg: err instanceof Error ? err.message : 'Order failed', isError: true });
     } finally {
       this.submitting = false;
+    }
+  }
+
+  async applyPresetDays(days: number): Promise<void> {
+    this.marketDays = days;
+    this.startDate = '';
+    const body: Record<string, unknown> = {
+      scenario: this.overview.replay.scenario,
+      market_days: days,
+      cursor: Math.min(24, days * 72),
+    };
+    if (this.endDate) body['end_date'] = this.endDate;
+    try {
+      const state = await this.api.request<OverviewPayload['replay']>('/api/replay/load', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      });
+      this.startDate = state.start_date;
+      this.endDate = state.end_date;
+      this.marketDays = state.market_days;
+      this.refresh.emit();
+      this.toast.emit({ msg: `Loaded ${state.window_label}.` });
+    } catch (err) {
+      this.toast.emit({ msg: err instanceof Error ? err.message : 'Failed to load market duration', isError: true });
+    }
+  }
+
+  async applyDateRange(): Promise<void> {
+    const body: Record<string, unknown> = {
+      scenario: this.overview.replay.scenario,
+      cursor: 24,
+    };
+    if (this.startDate && this.endDate) {
+      body['start_date'] = this.startDate;
+      body['end_date'] = this.endDate;
+    } else if (this.endDate) {
+      body['end_date'] = this.endDate;
+      body['market_days'] = this.marketDays;
+    } else if (this.startDate) {
+      body['start_date'] = this.startDate;
+    } else {
+      body['market_days'] = this.marketDays;
+    }
+    try {
+      const state = await this.api.request<OverviewPayload['replay']>('/api/replay/load', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      });
+      this.startDate = state.start_date;
+      this.endDate = state.end_date;
+      this.marketDays = state.market_days;
+      this.refresh.emit();
+      this.toast.emit({ msg: `Loaded ${state.window_label}.` });
+    } catch (err) {
+      this.toast.emit({ msg: err instanceof Error ? err.message : 'Failed to apply date range', isError: true });
     }
   }
 

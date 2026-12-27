@@ -129,6 +129,21 @@ export class CandleChartComponent {
     return Math.max(1, Math.abs(orbBotY - orbTopY));
   }
 
+  formatTimeHeader(c: Candle): string {
+    if (c.date && !c.time.includes(c.date)) {
+      return `${c.date} ${c.time}`;
+    }
+    return c.time;
+  }
+
+  formatAxisTick(c: Candle): string {
+    if (c.time.includes(' ')) {
+      const [d, t] = c.time.split(' ');
+      return `${d.slice(5)} ${t}`;
+    }
+    return c.time;
+  }
+
   onMouseMove(e: MouseEvent, xStep: number): void {
     const svg = e.currentTarget as SVGSVGElement;
     const rect = svg.getBoundingClientRect();

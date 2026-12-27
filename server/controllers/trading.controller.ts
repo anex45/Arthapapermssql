@@ -81,7 +81,12 @@ export class TradingController {
     const uid = (req as AuthRequest).authUser!.id;
     const scenario = (req.body?.scenario || 'trending_bull') as ReplayScenario;
     const cursor = req.body?.cursor ? Number(req.body.cursor) : 24;
-    res.json(await tradingBll.loadReplay(uid, scenario, cursor));
+    const windowInput = {
+      market_days: req.body?.market_days,
+      start_date: req.body?.start_date,
+      end_date: req.body?.end_date,
+    };
+    res.json(await tradingBll.loadReplay(uid, scenario, cursor, windowInput));
   }
 
   async stepReplay(req: Request, res: Response) {

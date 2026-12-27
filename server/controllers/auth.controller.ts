@@ -22,7 +22,11 @@ export class AuthController {
       });
       res.status(201).json(result);
     } catch (err) {
-      res.status(400).json({ error: err instanceof Error ? err.message : 'Registration failed.' });
+      const status =
+        err && typeof err === 'object' && 'status' in err && typeof (err as { status?: unknown }).status === 'number'
+          ? (err as { status: number }).status
+          : 400;
+      res.status(status).json({ error: err instanceof Error ? err.message : 'Registration failed.' });
     }
   }
 

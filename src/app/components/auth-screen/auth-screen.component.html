@@ -382,14 +382,14 @@
                 <div class="flex items-center justify-between gap-4">
                   <dt class="text-muted">Account Provisioning</dt>
                   <dd class="font-mono font-semibold text-ink">
-                    {{ firstRun ? 'Owner Setup Open' : 'Active Multi-User' }}
+                    {{ firstRun ? 'Owner Claim Open' : 'Single-User Locked' }}
                   </dd>
                 </div>
               </dl>
             </div>
 
             <div class="text-[11px] text-muted leading-relaxed">
-              New accounts start with instant access to deterministic NSE Replay Practice Mode and can link Upstox market data anytime in Integrations.
+              Private single-owner workbench. Public signup is disabled once the owner account is configured via server secrets or first-run setup.
             </div>
           </div>
 
@@ -463,41 +463,45 @@
 
 <ng-template #authFormTpl>
   <div>
-    <div class="flex border border-line rounded-md p-1 bg-canvas">
-      <button
-        type="button"
-        (click)="switchMode('login')"
-        class="flex-1 py-2 text-xs font-semibold rounded transition-colors whitespace-nowrap border"
-        [ngClass]="mode === 'login' ? 'bg-surface text-ink border-line' : 'text-muted hover:text-ink border-transparent'"
-      >
-        Sign In
-      </button>
-      <button
-        type="button"
-        (click)="switchMode('register')"
-        class="flex-1 py-2 text-xs font-semibold rounded transition-colors whitespace-nowrap border"
-        [ngClass]="mode === 'register' ? 'bg-surface text-ink border-line' : 'text-muted hover:text-ink border-transparent'"
-      >
-        {{ firstRun ? 'Create Owner Account' : 'Create Account' }}
-      </button>
-    </div>
+    @if (canRegister) {
+      <div class="flex border border-line rounded-md p-1 bg-canvas">
+        <button
+          type="button"
+          (click)="switchMode('login')"
+          class="flex-1 py-2 text-xs font-semibold rounded transition-colors whitespace-nowrap border"
+          [ngClass]="mode === 'login' ? 'bg-surface text-ink border-line' : 'text-muted hover:text-ink border-transparent'"
+        >
+          Sign In
+        </button>
+        <button
+          type="button"
+          (click)="switchMode('register')"
+          class="flex-1 py-2 text-xs font-semibold rounded transition-colors whitespace-nowrap border"
+          [ngClass]="mode === 'register' ? 'bg-surface text-ink border-line' : 'text-muted hover:text-ink border-transparent'"
+        >
+          Claim Owner Account
+        </button>
+      </div>
+    }
 
     @if (firstRun && mode === 'register') {
       <div class="mt-4 px-3.5 py-2.5 rounded-md border border-line bg-subtle text-xs text-ink leading-relaxed">
-        First-time setup: choose your own username and password below. The first account becomes Owner and links configured environment secrets.
+        One-time owner setup: claim the single owner account below (or set <code class="font-mono">OWNER_PASSWORD</code> in server secrets so it always persists across resets). Registration locks permanently afterward.
       </div>
     }
 
     <form (ngSubmit)="submitCredentials()" class="mt-5 space-y-4">
       <div>
-        <label class="block text-xs font-medium text-ink mb-1.5">Username</label>
+        <label class="block text-xs font-medium text-ink mb-1.5">
+          {{ mode === 'register' ? 'Username' : 'Username or Email' }}
+        </label>
         <input
           type="text"
           autocomplete="username"
           name="username"
           required
           [(ngModel)]="username"
-          placeholder="e.g. trader_one"
+          [placeholder]="mode === 'register' ? 'e.g. ayush' : 'Owner username or email'"
           class="w-full px-3.5 py-2.5 rounded-md border border-line bg-canvas text-sm text-ink placeholder:text-muted focus:outline-none focus:border-accent"
         />
       </div>
@@ -575,7 +579,7 @@
         {{ loading
           ? 'Signing in…'
           : mode === 'register'
-          ? (firstRun ? 'Create Owner Account' : 'Create Account')
+          ? 'Claim Owner Account'
           : 'Sign In to arthapaper-msssql' }}
       </button>
     </form>

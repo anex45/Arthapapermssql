@@ -86,20 +86,25 @@
     <div class="space-y-4 xl:col-span-8">
       <section class="rounded-lg border border-line bg-surface p-4">
         <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
-          <div class="flex items-baseline gap-2.5">
-            <h2 class="font-display text-base font-bold text-ink">{{ focusSymbol }}</h2>
-            @if (focusStock; as fs) {
-              <span class="font-mono text-sm font-semibold tabular-nums text-ink">{{ fs.ltp | inr }}</span>
-              <span
-                class="font-mono text-xs tabular-nums"
-                [ngClass]="fs.day_change_pct >= 0 ? 'text-gain' : 'text-loss'"
-              >
-                {{ fs.day_change_pct >= 0 ? '+' : '' }}{{ fs.day_change_pct.toFixed(2) }}%
-              </span>
-              <span class="hidden sm:inline text-xs text-muted">
-                · {{ fs.action }} · {{ fs.confidence.toFixed(0) }}% conf · RVOL {{ fs.rvol.toFixed(2) }}x
-              </span>
-            }
+          <div>
+            <div class="flex items-baseline gap-2.5">
+              <h2 class="font-display text-base font-bold text-ink">{{ focusSymbol }}</h2>
+              @if (focusStock; as fs) {
+                <span class="font-mono text-sm font-semibold tabular-nums text-ink">{{ fs.ltp | inr }}</span>
+                <span
+                  class="font-mono text-xs tabular-nums"
+                  [ngClass]="fs.day_change_pct >= 0 ? 'text-gain' : 'text-loss'"
+                >
+                  {{ fs.day_change_pct >= 0 ? '+' : '' }}{{ fs.day_change_pct.toFixed(2) }}%
+                </span>
+                <span class="hidden sm:inline text-xs text-muted">
+                  · {{ fs.action }} · {{ fs.confidence.toFixed(0) }}% conf · RVOL {{ fs.rvol.toFixed(2) }}x
+                </span>
+              }
+            </div>
+            <p class="mt-0.5 text-[11px] font-mono text-muted">
+              {{ replay.data_source === 'upstox_live' ? 'Live Upstox' : 'Simulated Replay' }} · {{ replay.window_label || replay.session_date }}
+            </p>
           </div>
           <div class="flex items-center gap-2">
             <button

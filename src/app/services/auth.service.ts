@@ -73,6 +73,9 @@ export class AuthService {
         body: JSON.stringify({ username, password }),
       }
     );
+    if (!res?.token || !res?.user) {
+      throw new Error('Invalid sign-in response from server.');
+    }
     this.api.setAuthToken(res.token);
     return res.user;
   }
@@ -90,6 +93,9 @@ export class AuthService {
         body: JSON.stringify(input),
       }
     );
+    if (!res?.token || !res?.user) {
+      throw new Error('Invalid registration response from server.');
+    }
     this.api.setAuthToken(res.token);
     return res.user;
   }

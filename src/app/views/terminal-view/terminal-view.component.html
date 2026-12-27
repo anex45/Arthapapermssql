@@ -3,78 +3,124 @@
   @let scenarios = overview.scenarios;
   @let calc = ticketCalc;
 
-  <section class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-surface px-4 py-3">
-    <div class="flex flex-wrap items-center gap-2">
-      <select
-        [ngModel]="symbol"
-        (ngModelChange)="onSymbolSelect($event)"
-        class="rounded-lg border border-line bg-canvas px-3 py-1.5 font-mono text-sm font-semibold text-ink focus:border-accent focus:outline-none"
-      >
-        @for (u of overview.universe; track u.symbol) {
-          <option [value]="u.symbol">{{ u.symbol }} — ₹{{ u.ltp.toFixed(2) }}</option>
-        }
-      </select>
-
-      <select
-        [ngModel]="replay.scenario"
-        (ngModelChange)="replayAction('/api/replay/load', { scenario: $event, cursor: 24 }, 'Loaded replay session.')"
-        class="rounded-lg border border-line bg-canvas px-3 py-1.5 text-xs text-ink focus:border-accent focus:outline-none"
-      >
-        @for (sc of scenarios; track sc.id) {
-          <option [value]="sc.id">{{ sc.label }}</option>
-        }
-      </select>
-
-      <button
-        type="button"
-        (click)="replayAction(replay.playing ? '/api/replay/pause' : '/api/replay/play', { speed: replay.speed })"
-        class="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-white transition-opacity whitespace-nowrap shrink-0 hover:opacity-90"
-        [ngClass]="replay.playing ? 'bg-warn' : 'bg-accent'"
-      >
-        <lucide-icon [img]="replay.playing ? PauseIcon : PlayIcon" class="h-3.5 w-3.5" />
-        {{ replay.playing ? 'Pause' : 'Play' }}
-      </button>
-
-      <button
-        type="button"
-        (click)="replayAction('/api/replay/step', { bars: 1 })"
-        class="inline-flex items-center gap-1 rounded-lg border border-line px-2.5 py-1.5 text-xs font-medium text-ink hover:bg-subtle transition-colors whitespace-nowrap shrink-0"
-      >
-        <lucide-icon [img]="StepForwardIcon" class="h-3.5 w-3.5" />
-        +1 Bar
-      </button>
-      <button
-        type="button"
-        (click)="replayAction('/api/replay/step', { bars: 5 })"
-        class="rounded-lg border border-line px-2.5 py-1.5 text-xs font-medium text-ink hover:bg-subtle transition-colors whitespace-nowrap shrink-0"
-      >
-        +5 Bars
-      </button>
-      <button
-        type="button"
-        (click)="replayAction('/api/replay/load', { scenario: replay.scenario, cursor: 16 }, 'Replay reset to 10:35 IST.')"
-        class="rounded-lg border border-line px-2.5 py-1.5 text-xs text-muted hover:bg-subtle hover:text-ink transition-colors"
-        aria-label="Reset replay"
-      >
-        <lucide-icon [img]="RefreshCwIcon" class="h-3.5 w-3.5" />
-      </button>
-    </div>
-
-    <div class="flex items-center gap-3 text-xs font-mono tabular-nums text-muted">
-      <div class="flex items-center gap-1.5">
-        <span>Speed</span>
+  <section class="rounded-xl border border-line bg-surface px-4 py-3 space-y-2.5">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div class="flex flex-wrap items-center gap-2">
         <select
-          [ngModel]="replay.speed"
-          (ngModelChange)="replayAction('/api/replay/speed', { speed: +$event })"
-          class="rounded border border-line bg-canvas px-1.5 py-1 text-xs text-ink"
+          [ngModel]="symbol"
+          (ngModelChange)="onSymbolSelect($event)"
+          class="rounded-lg border border-line bg-canvas px-3 py-1.5 font-mono text-sm font-semibold text-ink focus:border-accent focus:outline-none"
         >
-          @for (sp of [1, 2, 4, 8, 12, 20]; track sp) {
-            <option [value]="sp">{{ sp }}x</option>
+          @for (u of overview.universe; track u.symbol) {
+            <option [value]="u.symbol">{{ u.symbol }} — ₹{{ u.ltp.toFixed(2) }}</option>
           }
         </select>
+
+        <select
+          [ngModel]="replay.scenario"
+          (ngModelChange)="replayAction('/api/replay/load', { scenario: $event, market_days: marketDays, start_date: startDate || undefined, end_date: endDate || undefined, cursor: 24 }, 'Loaded replay session.')"
+          class="rounded-lg border border-line bg-canvas px-3 py-1.5 text-xs text-ink focus:border-accent focus:outline-none"
+        >
+          @for (sc of scenarios; track sc.id) {
+            <option [value]="sc.id">{{ sc.label }}</option>
+          }
+        </select>
+
+        <button
+          type="button"
+          (click)="replayAction(replay.playing ? '/api/replay/pause' : '/api/replay/play', { speed: replay.speed })"
+          class="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-white transition-opacity whitespace-nowrap shrink-0 hover:opacity-90"
+          [ngClass]="replay.playing ? 'bg-warn' : 'bg-accent'"
+        >
+          <lucide-icon [img]="replay.playing ? PauseIcon : PlayIcon" class="h-3.5 w-3.5" />
+          {{ replay.playing ? 'Pause' : 'Play' }}
+        </button>
+
+        <button
+          type="button"
+          (click)="replayAction('/api/replay/step', { bars: 1 })"
+          class="inline-flex items-center gap-1 rounded-lg border border-line px-2.5 py-1.5 text-xs font-medium text-ink hover:bg-subtle transition-colors whitespace-nowrap shrink-0"
+        >
+          <lucide-icon [img]="StepForwardIcon" class="h-3.5 w-3.5" />
+          +1 Bar
+        </button>
+        <button
+          type="button"
+          (click)="replayAction('/api/replay/step', { bars: 5 })"
+          class="rounded-lg border border-line px-2.5 py-1.5 text-xs font-medium text-ink hover:bg-subtle transition-colors whitespace-nowrap shrink-0"
+        >
+          +5 Bars
+        </button>
+        <button
+          type="button"
+          (click)="replayAction('/api/replay/load', { scenario: replay.scenario, market_days: marketDays, start_date: startDate || undefined, end_date: endDate || undefined, cursor: 16 }, 'Replay reset to start of session.')"
+          class="rounded-lg border border-line px-2.5 py-1.5 text-xs text-muted hover:bg-subtle hover:text-ink transition-colors"
+          aria-label="Reset replay"
+        >
+          <lucide-icon [img]="RefreshCwIcon" class="h-3.5 w-3.5" />
+        </button>
       </div>
-      <span>Bar {{ replay.cursor }}/{{ replay.total_bars }}</span>
-      <span class="font-semibold text-ink">{{ replay.current_time }} IST</span>
+
+      <div class="flex items-center gap-3 text-xs font-mono tabular-nums text-muted">
+        <div class="flex items-center gap-1.5">
+          <span>Speed</span>
+          <select
+            [ngModel]="replay.speed"
+            (ngModelChange)="replayAction('/api/replay/speed', { speed: +$event })"
+            class="rounded border border-line bg-canvas px-1.5 py-1 text-xs text-ink"
+          >
+            @for (sp of [1, 2, 4, 8, 12, 20]; track sp) {
+              <option [value]="sp">{{ sp }}x</option>
+            }
+          </select>
+        </div>
+        <span>Bar {{ replay.cursor }}/{{ replay.total_bars }}</span>
+        <span class="font-semibold text-ink">
+          {{ replay.current_date && !replay.current_time.includes(replay.current_date) ? (replay.current_date + ' ' + replay.current_time) : replay.current_time }} IST
+        </span>
+      </div>
+    </div>
+
+    <div class="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2.5 text-xs">
+      <div class="flex flex-wrap items-center gap-1.5">
+        <span class="text-[11px] text-muted mr-1">Market Days:</span>
+        @for (d of marketDayPresets; track d) {
+          <button
+            type="button"
+            (click)="applyPresetDays(d)"
+            class="rounded-md border px-2 py-1 font-mono text-[11px] transition-colors"
+            [ngClass]="replay.market_days === d ? 'border-accent bg-accent/10 text-accent font-semibold' : 'border-line bg-canvas text-muted hover:text-ink'"
+          >
+            {{ d }}D
+          </button>
+        }
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2 text-[11px]">
+        <label class="inline-flex items-center gap-1 text-muted">
+          From
+          <input
+            type="date"
+            [(ngModel)]="startDate"
+            class="rounded-md border border-line bg-canvas px-2 py-1 font-mono text-[11px] text-ink"
+          />
+        </label>
+        <label class="inline-flex items-center gap-1 text-muted">
+          To
+          <input
+            type="date"
+            [(ngModel)]="endDate"
+            class="rounded-md border border-line bg-canvas px-2 py-1 font-mono text-[11px] text-ink"
+          />
+        </label>
+        <button
+          type="button"
+          (click)="applyDateRange()"
+          class="rounded-md border border-line bg-subtle px-2.5 py-1 text-[11px] font-medium text-ink hover:bg-line transition-colors"
+        >
+          Apply Range
+        </button>
+      </div>
     </div>
   </section>
 
@@ -86,7 +132,9 @@
             {{ symbol }} <span class="ml-2 font-mono text-base tabular-nums">{{ ltp | inr }}</span>
           </h2>
           <p class="text-xs text-muted">
-            {{ replay.data_source === 'upstox_live' ? 'Upstox Live 5m Intraday Feed' : 'Historical Replay Snapshot (5m candles)' }} · Strictly simulated fills
+            {{ replay.data_source === 'upstox_live' ? 'Upstox Live 5m Intraday Feed' : 'Simulated Historical Replay (5m · weekdays only)' }}
+            · <span class="font-mono text-ink/80">{{ replay.window_label || replay.session_date }}</span>
+            · Strictly simulated fills
           </p>
         </div>
         <div class="flex items-center gap-1.5 text-xs">

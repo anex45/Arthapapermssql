@@ -232,8 +232,11 @@
       <!-- Clickable Tracked NSE Market Strip -->
       @if (ov) {
         <div class="flex items-center gap-4 overflow-x-auto border-b border-line bg-surface/60 px-4 py-1.5 lg:px-5 text-[11px] font-mono tabular-nums">
-          <span class="text-muted shrink-0 font-sans">
-            {{ ov.replay.data_source === 'upstox_live' ? 'Live:' : 'Replay:' }}
+          <span class="text-muted shrink-0 font-sans inline-flex items-center gap-1.5">
+            <span>{{ ov.replay.data_source === 'upstox_live' ? 'Live' : 'Replay' }}</span>
+            <span class="font-mono text-[10px] text-ink/80">
+              {{ ov.replay.market_days > 1 ? (ov.replay.start_date + ' → ' + ov.replay.end_date + ' · ' + ov.replay.market_days + 'd') : (ov.replay.session_date + ' · 1d') }}
+            </span>
           </span>
           @for (u of tickerUniverse; track u.symbol) {
             @let chg = u.change_pct ?? 0;

@@ -67,6 +67,13 @@ export function verifyPassword(password: string, hashHex: string, saltHex: strin
   }
 }
 
+export function safeEqualSecret(a: string, b: string): boolean {
+  if (!a || !b) return false;
+  const ha = crypto.createHash('sha256').update(a, 'utf8').digest();
+  const hb = crypto.createHash('sha256').update(b, 'utf8').digest();
+  return crypto.timingSafeEqual(ha, hb);
+}
+
 export interface JwtClaims {
   sub: number;
   username: string;

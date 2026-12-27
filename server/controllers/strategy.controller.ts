@@ -30,7 +30,12 @@ export class StrategyController {
         uid,
         String(req.body?.symbol || 'RELIANCE'),
         req.body?.scenario as ReplayScenario | undefined,
-        (req.body?.params || {}) as Record<string, unknown>
+        (req.body?.params || {}) as Record<string, unknown>,
+        {
+          market_days: req.body?.market_days,
+          start_date: req.body?.start_date,
+          end_date: req.body?.end_date,
+        }
       )
     );
   }

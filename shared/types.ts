@@ -26,6 +26,7 @@ export type IntegrationSourceValue = IntegrationSource | `${IntegrationSource}`;
 
 export interface Candle {
   time: string;
+  date?: string;
   open: number;
   high: number;
   low: number;
@@ -164,12 +165,30 @@ export interface TodayStatsDto {
   win_rate: number;
 }
 
+export interface MarketWindowMetaDto {
+  start_date: string;
+  end_date: string;
+  market_days: number;
+  dates: string[];
+  label: string;
+  scenario?: ReplayScenarioValue;
+  data_source?: DataSourceTypeValue;
+  bars?: number;
+}
+
 export interface ReplayStateDto {
   scenario: ReplayScenarioValue;
   data_source: DataSourceTypeValue;
   cursor: number;
   total_bars: number;
   current_time: string;
+  current_date: string;
+  session_date: string;
+  start_date: string;
+  end_date: string;
+  market_days: number;
+  dates: string[];
+  window_label: string;
   playing: boolean;
   speed: number;
 }
@@ -369,6 +388,8 @@ export interface AuthUserDto {
 export interface AuthStatusDto {
   has_users: boolean;
   user_count: number;
+  single_user_mode: boolean;
+  owner_env_managed: boolean;
   paper_trading_only: boolean;
   encryption_persistent: boolean;
   owner_env_available: boolean;

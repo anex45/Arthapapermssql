@@ -13,7 +13,7 @@ import {
 } from 'lucide-angular';
 import { ApiService } from '../../services/api.service';
 import { InrPipe } from '../../pipes/inr.pipe';
-import type { NavTab, OverviewPayload } from '../../models/trading.models';
+import type { MarketWindowMetaDto, NavTab, OverviewPayload } from '../../models/trading.models';
 
 interface CoachPayload {
   discipline_score: number;
@@ -36,6 +36,7 @@ interface CoachPayload {
 
 interface ArenaPayload {
   symbol: string;
+  market_window?: MarketWindowMetaDto;
   capital: number;
   leverage: number;
   winner_id: string;
@@ -78,9 +79,13 @@ export class CoachArenaViewComponent implements OnInit, OnChanges {
   @Output() navigate = new EventEmitter<{ tab: NavTab; symbol?: string }>();
   @Output() toast = new EventEmitter<{ msg: string; isError?: boolean }>();
 
+  readonly marketDayPresets = [1, 3, 5, 10, 20];
   coach: CoachPayload | null = null;
   arenaSymbol = 'RELIANCE';
   arenaScenario: OverviewPayload['replay']['scenario'] = 'trending_bull';
+  arenaMarketDays = 5;
+  arenaStartDate = '';
+  arenaEndDate = '';
   arenaCapital = '10000';
   arenaLoading = false;
   arena: ArenaPayload | null = null;
@@ -89,9 +94,15 @@ export class CoachArenaViewComponent implements OnInit, OnChanges {
   ngOnInit(): void {
     if (this.overview) {
       this.arenaScenario = this.overview.replay.scenario;
+      this.arenaEndDate = this.overview.replay.end_date || '';
       this.arenaCapital = String(this.overview.config.capital_per_stock || 10000);
     }
     void this.loadCoach();
+  }
+
+  selectArenaDays(days: number): void {
+    this.arenaMarketDays = days;
+    this.arenaStartDate = '';
   }
 
   ngOnChanges(changes: SimpleChanges): void {
@@ -119,12 +130,17 @@ export class CoachArenaViewComponent implements OnInit, OnChanges {
         body: JSON.stringify({
           symbol: this.arenaSymbol,
           scenario: this.arenaScenario,
+          market_days: this.arenaStartDate && this.arenaEndDate ? undefined : this.arenaMarketDays,
+          start_date: this.arenaStartDate || undefined,
+          end_date: this.arenaEndDate || undefined,
           capital: Number(this.arenaCapital) || 10000,
           leverage: this.overview.config.leverage,
           slippage_bps: this.overview.config.paper_slippage_bps,
         }),
       });
-      this.toast.emit({ msg: `Strategy Arena finished for ${this.arenaSymbol}.` });
+      this.toast.emit({
+        msg: `Strategy Arena finished for ${this.arenaSymbol} (${this.arena.market_window?.label || `${this.arenaMarketDays}d`}).`,
+      });
     } catch (err) {
       this.toast.emit({ msg: (err as Error).message, isError: true });
     } finally {

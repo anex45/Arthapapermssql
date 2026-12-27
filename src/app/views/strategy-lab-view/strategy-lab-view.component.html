@@ -70,6 +70,38 @@
       </div>
     </div>
 
+    <div class="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-canvas px-3 py-2.5 text-xs">
+      <div class="flex flex-wrap items-center gap-2">
+        <span class="text-[11px] text-muted">Scenario:</span>
+        <select [(ngModel)]="scenario" class="rounded-md border border-line bg-surface px-2.5 py-1 text-xs text-ink">
+          @for (sc of overview.scenarios; track sc.id) {
+            <option [value]="sc.id">{{ sc.label }}</option>
+          }
+        </select>
+        <span class="ml-1 text-[11px] text-muted">Duration:</span>
+        @for (d of marketDayPresets; track d) {
+          <button
+            type="button"
+            (click)="selectMarketDays(d)"
+            class="rounded-md border px-2 py-1 font-mono text-[11px] transition-colors"
+            [ngClass]="!startDate && marketDays === d ? 'border-accent bg-accent/10 text-accent font-semibold' : 'border-line bg-surface text-muted hover:text-ink'"
+          >
+            {{ d }}D
+          </button>
+        }
+      </div>
+      <div class="flex flex-wrap items-center gap-2 text-[11px]">
+        <label class="inline-flex items-center gap-1 text-muted">
+          From
+          <input type="date" [(ngModel)]="startDate" class="rounded-md border border-line bg-surface px-2 py-1 font-mono text-[11px] text-ink" />
+        </label>
+        <label class="inline-flex items-center gap-1 text-muted">
+          To
+          <input type="date" [(ngModel)]="endDate" class="rounded-md border border-line bg-surface px-2 py-1 font-mono text-[11px] text-ink" />
+        </label>
+      </div>
+    </div>
+
     <div class="mt-4 flex flex-wrap items-center gap-4 text-xs text-ink">
       <label class="inline-flex items-center gap-1.5 cursor-pointer">
         <input type="checkbox" [(ngModel)]="useVwap" class="accent-accent" /> VWAP
@@ -136,6 +168,9 @@
           <div>
             <h3 class="font-display text-base font-semibold text-ink">Backtest Equity Curve — {{ bt.symbol }}</h3>
             <p class="text-xs text-muted">
+              @if (bt.market_window; as mw) {
+                <span class="font-mono text-ink/80">{{ mw.label }}</span> · {{ mw.bars || 0 }} bars ·
+              }
               {{ bt.metrics.total_trades }} simulated trades · Charges deducted: {{ bt.metrics.total_charges | inr }}
             </p>
           </div>
@@ -211,6 +246,9 @@
           <h3 class="font-display text-base font-semibold text-ink">Parameter Optimizer Leaderboard</h3>
           <p class="text-xs text-muted">
             {{ opt.tested_combinations }} combinations ranked on net return, profit factor &amp; drawdown
+            @if (opt.market_window; as omw) {
+              · <span class="font-mono text-ink/80">{{ omw.label }}</span>
+            }
           </p>
         </div>
         <div class="overflow-x-auto max-h-80 overflow-y-auto">

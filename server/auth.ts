@@ -6,6 +6,7 @@ import {
   hashPassword,
   isEncryptionKeyPersistent,
   maskSecret,
+  safeEqualSecret,
   signJwt,
   verifyJwt,
   verifyPassword,
@@ -98,12 +99,30 @@ async function ensureUserIntegrationRow(userId: number) {
     .onConflictDoNothing({ target: userIntegrations.userId });
 }
 
+function getOwnerEnvConfig() {
+  const username = (process.env.OWNER_USERNAME || 'ayush').trim().toLowerCase();
+  const email = (process.env.OWNER_EMAIL || 'ayushninawe2004@gmail.com').trim().toLowerCase();
+  const displayName = (process.env.OWNER_DISPLAY_NAME || 'Ayush').trim() || username;
+  const password = (process.env.OWNER_PASSWORD || '').trim();
+  return {
+    username,
+    email,
+    displayName,
+    password,
+    envManaged: password.length > 0,
+  };
+}
+
 export async function getAuthStatus() {
+  const envCfg = getOwnerEnvConfig();
   const [row] = await db.select({ cnt: count() }).from(users);
   const userCount = Number(row?.cnt ?? 0);
+  const hasOwner = envCfg.envManaged || userCount > 0;
   return {
-    has_users: userCount > 0,
-    user_count: userCount,
+    has_users: hasOwner,
+    user_count: envCfg.envManaged ? 1 : userCount,
+    single_user_mode: true,
+    owner_env_managed: envCfg.envManaged,
     paper_trading_only: true,
     encryption_persistent: isEncryptionKeyPersistent(),
     owner_env_available: Boolean(
@@ -243,11 +262,86 @@ export async function syncOwnerRuntimeFromDbOrEnv() {
   }
 }
 
+async function ensureSingleOwnerRow(username: string, displayName: string, email: string, password: string): Promise<UserRow> {
+  const [existing] = await db
+    .select()
+    .from(users)
+    .where(eq(users.role, 'owner'))
+    .orderBy(asc(users.id))
+    .limit(1);
+
+  const now = new Date();
+  const { hash, salt } = hashPassword(password);
+
+  if (existing) {
+    const [updated] = await db
+      .update(users)
+      .set({
+        username,
+        displayName,
+        email,
+        passwordHash: hash,
+        passwordSalt: salt,
+        role: 'owner',
+        updatedAt: now,
+      })
+      .where(eq(users.id, existing.id))
+      .returning();
+    await ensureUserIntegrationRow(updated.id);
+    await ensureUserWorkspaceDefaults(updated.id);
+    return updated;
+  }
+
+  const [inserted] = await db
+    .insert(users)
+    .values({
+      uid: `owner:${username}`,
+      username,
+      displayName,
+      email,
+      passwordHash: hash,
+      passwordSalt: salt,
+      role: 'owner',
+      replayUnlocked: false,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .returning();
+
+  await ensureUserIntegrationRow(inserted.id);
+  await ensureUserWorkspaceDefaults(inserted.id);
+  clearOwnerIdCache();
+  return inserted;
+}
+
 export async function registerUser(input: { username: string; password: string; display_name?: string; email?: string }) {
-  const username = String(input.username || '').trim().toLowerCase();
+  const envCfg = getOwnerEnvConfig();
+  if (envCfg.envManaged) {
+    const err = new Error('Single-user owner credentials are managed by server environment. Registration is disabled.');
+    (err as { status?: number }).status = 403;
+    throw err;
+  }
+
+  const [cntRow] = await db.select({ cnt: count() }).from(users);
+  if (Number(cntRow?.cnt ?? 0) > 0) {
+    const err = new Error('Single-user mode: the owner account is already set up. Please sign in.');
+    (err as { status?: number }).status = 403;
+    throw err;
+  }
+
+  const rawIdentifier = String(input.username || '').trim().toLowerCase();
   const password = String(input.password || '');
+  const inputEmail = String(input.email || '').trim().toLowerCase().slice(0, 120);
+
+  let username = rawIdentifier;
+  let email = inputEmail;
+  if (rawIdentifier.includes('@')) {
+    if (!email) email = rawIdentifier.slice(0, 120);
+    const localPart = rawIdentifier.split('@')[0] || 'owner';
+    username = localPart.replace(/[^a-z0-9._-]/g, '').slice(0, 32);
+    if (username.length < 3) username = `${username}_owner`.slice(0, 32);
+  }
   const displayName = String(input.display_name || '').trim().slice(0, 60) || username;
-  const email = String(input.email || '').trim().toLowerCase().slice(0, 120);
 
   if (!/^[a-z0-9._-]{3,32}$/.test(username)) {
     throw new Error('Username must be 3–32 characters using letters, numbers, dot, underscore, or hyphen.');
@@ -259,74 +353,66 @@ export async function registerUser(input: { username: string; password: string; 
     throw new Error('Please enter a valid email address or leave it blank.');
   }
 
-  const { hash, salt } = hashPassword(password);
-  const now = new Date();
-
-  const existing = await db.select({ id: users.id }).from(users).where(eq(users.username, username)).limit(1);
-  if (existing.length > 0) {
-    throw new Error('That username is already registered.');
-  }
-
-  const [cntRow] = await db.select({ cnt: count() }).from(users);
-  const assignedRole: UserRole = Number(cntRow?.cnt ?? 0) === 0 ? 'owner' : 'user';
-
-  const [inserted] = await db
-    .insert(users)
-    .values({
-      uid: `local:${username}`,
-      username,
-      displayName,
-      email,
-      passwordHash: hash,
-      passwordSalt: salt,
-      role: assignedRole,
-      replayUnlocked: false,
-      createdAt: now,
-      updatedAt: now,
-    })
-    .returning();
-
-  await ensureUserIntegrationRow(inserted.id);
-  await ensureUserWorkspaceDefaults(inserted.id);
-
-  if (assignedRole === 'owner') {
-    clearOwnerIdCache();
-    await syncOwnerRuntimeFromDbOrEnv();
-  }
+  const inserted = await ensureSingleOwnerRow(username, displayName, email, password);
+  await syncOwnerRuntimeFromDbOrEnv();
 
   const user = await toPublicUser(inserted);
-  const token = signJwt({ sub: user.id, username: user.username, role: user.role });
+  const token = signJwt({ sub: user.id, username: user.username, role: 'owner' });
   return {
     token,
     user,
-    integrations: await getUserIntegrationsMasked(user.id, user.role, user.replay_unlocked),
+    integrations: await getUserIntegrationsMasked(user.id, 'owner', user.replay_unlocked),
   };
 }
 
 export async function loginUser(input: { username: string; password: string }) {
-  const username = String(input.username || '').trim().toLowerCase();
+  const identifier = String(input.username || '').trim().toLowerCase();
   const password = String(input.password || '');
-  if (!username || !password) {
+  if (!identifier || !password) {
     throw new Error('Username and password are required.');
   }
+
+  const envCfg = getOwnerEnvConfig();
+  if (envCfg.envManaged) {
+    const idMatches = identifier === envCfg.username || (Boolean(envCfg.email) && identifier === envCfg.email);
+    const pwMatches = safeEqualSecret(password, envCfg.password);
+    if (!idMatches || !pwMatches) {
+      throw new Error('Invalid username or password.');
+    }
+    const ownerRow = await ensureSingleOwnerRow(envCfg.username, envCfg.displayName, envCfg.email, envCfg.password);
+    await syncOwnerRuntimeFromDbOrEnv();
+    const user = await toPublicUser(ownerRow);
+    const token = signJwt({ sub: user.id, username: user.username, role: 'owner' });
+    return {
+      token,
+      user,
+      integrations: await getUserIntegrationsMasked(user.id, 'owner', user.replay_unlocked),
+    };
+  }
+
   const [row] = await db
     .select()
     .from(users)
-    .where(or(eq(users.username, username), eq(users.email, username)))
+    .where(or(eq(users.username, identifier), eq(users.email, identifier)))
     .limit(1);
 
-  if (!row || !row.passwordHash || !row.passwordSalt || !verifyPassword(password, row.passwordHash, row.passwordSalt)) {
+  if (
+    !row ||
+    row.role !== 'owner' ||
+    !row.passwordHash ||
+    !row.passwordSalt ||
+    !verifyPassword(password, row.passwordHash, row.passwordSalt)
+  ) {
     throw new Error('Invalid username or password.');
   }
-  if (row.role === 'owner') {
-    await syncOwnerRuntimeFromDbOrEnv();
-  }
+
+  await syncOwnerRuntimeFromDbOrEnv();
   const user = await toPublicUser(row);
-  const token = signJwt({ sub: user.id, username: user.username, role: user.role });
+  const token = signJwt({ sub: user.id, username: user.username, role: 'owner' });
   return {
     token,
     user,
-    integrations: await getUserIntegrationsMasked(user.id, user.role, user.replay_unlocked),
+    integrations: await getUserIntegrationsMasked(user.id, 'owner', user.replay_unlocked),
   };
 }
 
@@ -361,7 +447,7 @@ export function requireJwt(req: AuthRequest, res: Response, next: NextFunction) 
         return;
       }
       const [row] = await db.select().from(users).where(eq(users.id, claims.sub)).limit(1);
-      if (!row) {
+      if (!row || row.role !== 'owner') {
         res.status(401).json({ error: 'Account no longer exists.' });
         return;
       }
