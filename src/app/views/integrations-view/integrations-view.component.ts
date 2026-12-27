@@ -80,9 +80,37 @@ export class IntegrationsViewComponent implements OnInit, OnChanges {
     return this.authUser?.role === 'owner';
   }
 
-  get hasAnySavedIntegration(): boolean {
+  get hasUpstoxSavedInDb(): boolean {
     const mi = this.myInteg;
-    return Boolean(mi && (mi.upstox_source === 'db' || mi.telegram_source === 'db' || mi.mssql_source === 'db'));
+    return Boolean(
+      mi &&
+        (mi.upstox_source === 'db' ||
+          mi.has_upstox ||
+          mi.has_upstox_token ||
+          mi.has_upstox_api_key ||
+          mi.has_upstox_api_secret ||
+          Boolean(mi.upstox_redirect_uri))
+    );
+  }
+
+  get hasTelegramSavedInDb(): boolean {
+    const mi = this.myInteg;
+    return Boolean(
+      mi &&
+        (mi.telegram_source === 'db' ||
+          mi.has_telegram ||
+          Boolean(mi.telegram_bot_token_masked) ||
+          Boolean(mi.telegram_chat_id_masked))
+    );
+  }
+
+  get hasMssqlSavedInDb(): boolean {
+    const mi = this.myInteg;
+    return Boolean(mi && (mi.mssql_source === 'db' || mi.has_mssql));
+  }
+
+  get hasAnySavedIntegration(): boolean {
+    return this.hasUpstoxSavedInDb || this.hasTelegramSavedInDb || this.hasMssqlSavedInDb;
   }
 
   ngOnInit(): void {
@@ -120,7 +148,21 @@ export class IntegrationsViewComponent implements OnInit, OnChanges {
   }
 
   async saveMyVault(): Promise<void> {
+    const hasInput = Boolean(
+      this.myUpstoxToken.trim() ||
+        this.myUpstoxKey.trim() ||
+        this.myUpstoxSecret.trim() ||
+        this.myUpstoxRedirect.trim() ||
+        this.myTgBot.trim() ||
+        this.myTgChat.trim() ||
+        this.myMssql.trim()
+    );
+    if (!hasInput && !this.hasAnySavedIntegration) {
+      this.toast.emit({ msg: 'Enter at least one integration credential to save.', isError: true });
+      return;
+    }
     this.savingVault = true;
+    this.confirmingClearAll = false;
     try {
       const updated = await this.api.request<UserIntegrationsMasked>('/api/user/integrations', {
         method: 'PUT',
@@ -136,8 +178,10 @@ export class IntegrationsViewComponent implements OnInit, OnChanges {
       });
       this.myInteg = updated;
       this.myUpstoxToken = '';
+      this.myUpstoxKey = '';
       this.myUpstoxSecret = '';
       this.myTgBot = '';
+      this.myTgChat = '';
       this.myMssql = '';
       await this.loadStatuses();
       this.userRefresh.emit();
@@ -156,10 +200,24 @@ export class IntegrationsViewComponent implements OnInit, OnChanges {
         method: 'DELETE',
       });
       this.myInteg = updated;
+      if (kind === 'upstox') {
+        this.myUpstoxToken = '';
+        this.myUpstoxKey = '';
+        this.myUpstoxSecret = '';
+        this.myUpstoxRedirect = '';
+        this.oauthUrl = '';
+        this.authCode = '';
+      } else if (kind === 'telegram') {
+        this.myTgBot = '';
+        this.myTgChat = '';
+      } else if (kind === 'mssql') {
+        this.myMssql = '';
+      }
+      this.confirmingClearAll = false;
       await this.loadStatuses();
       this.userRefresh.emit();
       this.refresh.emit();
-      this.toast.emit({ msg: `Cleared saved ${kind.toUpperCase()} credentials from your account.` });
+      this.toast.emit({ msg: `Deleted saved ${kind.toUpperCase()} credentials from your account.` });
     } catch (err) {
       this.toast.emit({ msg: (err as Error).message, isError: true });
     }

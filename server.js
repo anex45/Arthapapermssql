@@ -3916,16 +3916,20 @@ async function getUserIntegrationsMasked(userId, _role, replayUnlocked) {
   const dbUpstoxTok = decryptSecret(row?.upstoxAccessTokenEnc || "");
   const dbTgBot = decryptSecret(row?.telegramBotTokenEnc || "");
   const dbTgChat = decryptSecret(row?.telegramChatIdEnc || "");
+  const hasAnyDbUpstox = Boolean(
+    row?.upstoxAccessTokenEnc || row?.upstoxApiKeyEnc || row?.upstoxApiSecretEnc || row?.upstoxRedirectUri
+  );
   const hasDbUpstox = Boolean(row?.upstoxAccessTokenEnc || row?.upstoxApiKeyEnc);
   const meta = dbUpstoxTok ? decodeJwtMeta(dbUpstoxTok) : { userId: "", expIso: "", expired: true, remainingMinutes: 0 };
   const hasUpstoxToken = Boolean(row?.upstoxAccessTokenEnc);
   const hasUpstoxApiKey = Boolean(row?.upstoxApiKeyEnc);
   const hasUpstoxApiSecret = Boolean(row?.upstoxApiSecretEnc);
   const hasUpstox = hasDbUpstox;
-  const upstoxSource = hasDbUpstox ? "db" : "none";
+  const upstoxSource = hasAnyDbUpstox ? "db" : "none";
+  const hasAnyDbTg = Boolean(row?.telegramBotTokenEnc || row?.telegramChatIdEnc);
   const hasDbTg = Boolean(row?.telegramBotTokenEnc && row?.telegramChatIdEnc);
   const hasTelegram = hasDbTg;
-  const telegramSource = hasDbTg ? "db" : "none";
+  const telegramSource = hasAnyDbTg ? "db" : "none";
   const hasDbMssql = Boolean(row?.mssqlConnEnc);
   const hasMssql = hasDbMssql;
   const mssqlSource = hasDbMssql ? "db" : "none";

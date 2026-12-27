@@ -127,6 +127,12 @@ export async function getUserIntegrationsMasked(
   const dbTgBot = decryptSecret(row?.telegramBotTokenEnc || '');
   const dbTgChat = decryptSecret(row?.telegramChatIdEnc || '');
 
+  const hasAnyDbUpstox = Boolean(
+    row?.upstoxAccessTokenEnc ||
+      row?.upstoxApiKeyEnc ||
+      row?.upstoxApiSecretEnc ||
+      row?.upstoxRedirectUri
+  );
   const hasDbUpstox = Boolean(row?.upstoxAccessTokenEnc || row?.upstoxApiKeyEnc);
   const meta = dbUpstoxTok
     ? decodeJwtMeta(dbUpstoxTok)
@@ -137,11 +143,12 @@ export async function getUserIntegrationsMasked(
   const hasUpstoxApiSecret = Boolean(row?.upstoxApiSecretEnc);
   const hasUpstox = hasDbUpstox;
 
-  const upstoxSource: 'db' | 'owner_env' | 'none' = hasDbUpstox ? 'db' : 'none';
+  const upstoxSource: 'db' | 'owner_env' | 'none' = hasAnyDbUpstox ? 'db' : 'none';
 
+  const hasAnyDbTg = Boolean(row?.telegramBotTokenEnc || row?.telegramChatIdEnc);
   const hasDbTg = Boolean(row?.telegramBotTokenEnc && row?.telegramChatIdEnc);
   const hasTelegram = hasDbTg;
-  const telegramSource: 'db' | 'owner_env' | 'none' = hasDbTg ? 'db' : 'none';
+  const telegramSource: 'db' | 'owner_env' | 'none' = hasAnyDbTg ? 'db' : 'none';
 
   const hasDbMssql = Boolean(row?.mssqlConnEnc);
   const hasMssql = hasDbMssql;
